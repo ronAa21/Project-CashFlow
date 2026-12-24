@@ -1,576 +1,107 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&family=Roboto:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
-  <title>Sign Up Now!!!</title>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <title>Sign Up — Thread</title>
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <style>
-    /* General traits */
-    body {
-      background: linear-gradient(-45deg, #d9d9d9, #c5c5c5, #b8b8b8, #cacaca);
-      background-size: 400% 400%;
-      animation: gradientShift 15s ease infinite;
-      margin: 50px;
-      min-height: 100vh;
-    }
-
-    body::-webkit-scrollbar {
-      display: none;                /* Chrome, Safari */
-    }
-
-    @keyframes gradientShift {
-      0% {
-        background-position: 0% 50%;
-      }
-      50% {
-        background-position: 100% 50%;
-      }
-      100% {
-        background-position: 0% 50%;
-      }
-    }
-
-    h1, h2, p, label, a {
-      margin: 0;
-      color: white;
-    }
-
-    h1, h2 {
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 700;
-    }
-
-    p, label, input, button {
-      font-family: 'Roboto', sans-serif;
-    }
-
-    label {
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: 1px;
-      align-self: center;
-      text-transform: uppercase;
-    }
-
-    input {
-      width: 80%;
-      border: none;
-      height: 45px;
-      padding: 0 15px;
-      font-size: 16px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.95);
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    }
-
-    input:focus {
-      outline: none;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
-      transform: translateY(-2px);
-      background: white;
-    }
-
-    a {
-      text-decoration: none;
-      transition: opacity 0.3s ease;
-    }
-
-    a:hover {
-      opacity: 0.8;
-    }
-
-    button {
-      border: none;
-      padding: 14px 28px;
-      width: 200px;
-      border-radius: 12px;
-      font-size: 16px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      background: linear-gradient(135deg, #6a6a6a 0%, #4a4a4a 100%);
-      color: white;
-    }
-
-    button:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-      background: linear-gradient(135deg, #7a7a7a 0%, #5a5a5a 100%);
-    }
-
-    button:active {
-      transform: translateY(0);
-    }
-
-    /* Title Website */
-
-    .title-container {
-      display: flex;
-      justify-content: center;
-      margin-bottom: 40px;
-    }
-
-    .website-name {
-      color: #2c2c2c;
-      font-size: 56px;
-      font-weight: 800;
-      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
-      letter-spacing: 2px;
-    }
-
-    /* Panel */
-
-    .signup-panel {
-      background: rgba(84, 84, 84, 0.85);
-      backdrop-filter: blur(10px);
-      padding: 40px 60px;
-      border-radius: 24px;
-      display: flex; 
-      gap: 60px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-    }
-
-    .content-panel {
-      background: linear-gradient(145deg, #3d3d3d 0%, #2e2e2e 100%);
-      display: inline-block;
-      width: 50%;
-      border-radius: 20px;
-      padding: 40px 50px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    }
-
-    /* Top section */ 
-    .top-section {
-      display: flex;
-      flex-direction: column;
-      gap: 15px;
-      margin-bottom: 10px;
-    }
-
-    .title-page {
-      font-size: 48px;
-      font-weight: 800;
-      letter-spacing: 1px;
-    }
-
-    .motto {
-      opacity: 0.9;
-      font-size: 16px;
-    }
-
-    /* Middle Section */ 
-    .mid-section {
-      margin-top: 40px;
-    }
-
-    .inputters {
-      display: flex;
-      margin-bottom: 25px;
-      gap: 40px;
-      align-items: center;
-    }
-
-    /* This is for the error confirm password display */
-
-    .wrapper {
-      display: flex;
-      gap: 15px;
-      align-items: center;
-      width: 100%;
-    }
-
-    #re-pass-enter {
-      flex-direction: column;
-      gap: 25px;
-      align-items: flex-start;
-    }
-
-    #re-confirm {
-      width: 20%;
-    }
-
-    .re-password {
-      align-self: center;
-      font-size: 14px;
-      color: #ff6b6b;
-      font-weight: 500;
-      width: 100%;
-    }
-
-    .re-password::placeholder {
-      color: #999;
-      font-size: 14px;
-    }
-
-    /* Lower Section */
-    .lower-section {
-      margin-top: 40px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .login-link {
-      font-size: 15px;
-    }
-
-    .login-link a {
-      color: #a8d8ff;
-      font-weight: bold;
-    }
-
-    .login-link a:hover {
-      color: #8ac9ff;
-    }
-
-    /* Brand - Maybe the Place */
-    .brand {
-      align-self: center;
-    }
-
-    .brand-name {
-      width: 500px;
-      border-radius: 20px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-      transition: transform 0.3s ease;
-    }
-
-    .brand-name:hover {
-      transform: scale(1.02);
-    }
-
-    /* Modal Popup */
-    .modal-wrapper {
-      display: none;
-      position: fixed;
-      background-color: rgba(0, 0, 0, 0.85); 
-      backdrop-filter: blur(8px);
-      width: 100%;
-      height: 100%;
-      top: 0;
-      left: 0;
-      justify-content: center;
-      align-items: center;
-      z-index: 1000;
-    }
-
-    .modal-wrapper.active {
-      opacity: 1;
-    }
-
-    .modal-popup {
-      display: none;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      gap: 20px;
-      
-      background: rgba(45, 45, 45, 0.9);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      padding: 40px 60px;
-      border-radius: 24px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
-      color: white;
-      text-align: center;
-      
-      transform: scale(0.9);
-      opacity: 0;
-      transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-    }
-
-    .modal-popup.active {
-      transform: scale(1);
-      opacity: 1;
-    }
-
-    .loading-text {
-      font-size: 24px;
-      font-weight: 700;
-    }
-
-    .loading-p {
-      opacity: 0.8;
-      font-size: 18px;
-    }
-
-    .success-btn {
-      margin-top: 10px;
-      background: white;
-      color: black;
-      width: 120px;
-      padding: 10px;
-    }
-
-    .success-btn:hover {
-      background: #e0e0e0;
-      color: black;
-    }
-
-    #success {
-      display: none;
-      position: fixed;
-      top: 30px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 2000;
-      
-      flex-direction: row;
-      align-items: center;
-      gap: 15px;
-
-      background: rgba(50, 50, 50, 0.95);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: 15px 40px;
-      border-radius: 50px;
-      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
-      color: white;
-      
-      animation: slideDownBounce 0.8s cubic-bezier(0.68, -0.55, 0.265, 1.55) forwards;
-    }
-
-    #success::before {
-      content: '';
-      display: block;
-      width: 12px;
-      height: 12px;
-      background-color: #4ade80; 
-      border-radius: 50%;
-      box-shadow: 0 0 10px #4ade80;
-    }
-
-    /* ANIMATIONS */
-
-    @keyframes slideDownBounce {
-        0% { top: -100px; opacity: 0; transform: translateX(-50%) scale(0.8); }
-        60% { top: 40px; opacity: 1; transform: translateX(-50%) scale(1.05); }
-        100% { top: 30px; opacity: 1; transform: translateX(-50%) scale(1); }
-    }
-
-    /* Mobile Responsiveness */
-    @media (max-width:768px) {
-
-      /* Image */
-      .brand {
-        display: none;
-      }
-
-      /* Panel */
-      .signup-panel {
-        padding: 30px 30px;
-        border-radius: 20px;
-        gap: 40px;
-      }
-
-      .content-panel {
-        width: 100%;
-        padding: 35px 40px;
-      }
-    }
-
-    @media (max-width:500px) {
-
-      /* General */
-      body {
-        margin: 20px;
-      }
-
-      label {
-        font-size: 14px;
-        font-weight: 600;
-        letter-spacing: 0.5px;
-      }
-
-      input {
-        font-size: 14px;
-        height: 40px;
-        padding: 0 12px;
-      }
-
-      button {
-        width: 100%;
-        padding: 12px 20px;
-      }
-
-      /* Panel */ 
-      .content-panel {
-        width: 100%;
-        padding: 25px 20px;
-      }
-
-      /* Top section */ 
-      .top-section {
-        text-align: center;
-        flex-direction: column-reverse;
-        gap: 10px;
-      }
-
-      .title-page {
-        font-size: 36px;
-      }
-
-      .motto {
-        font-size: 14px;
-        font-weight: 300;
-      }
-
-      /* Middle Section */ 
-      .mid-section {
-        margin-top: 30px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-      }
-
-      .inputters {
-        display: flex;
-        flex-direction: column;
-        gap: 15px;
-        flex-wrap: wrap;
-        width: 100%;
-      }
-
-      .email {
-        margin-left: 0;
-      }
-
-      #re-confirm {
-        width: 100%;
-      }
-
-      /* Lower Section */
-      .lower-section {
-        margin-top: 30px;
-        display: flex;
-        gap: 20px;
-        flex-direction: column-reverse;
-        justify-content: center;
-        align-items: center;
-      }
-
-      .login-link {
-        text-align: center;
-        font-size: 14px;
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="signup.css">
 </head>
 
 <body>
-<div class="title-container">
-  <h2 class="website-name">Thread</h2>
-</div>
-  <div class="signup-panel">
-    <div class="content-panel">
-      <div class="top-section">
-        <p class="motto">Keep track of your order</p>
-        <h1 class="title-page">Sign Up</h1>
+  <div class="auth-layout">
+    <aside class="auth-brand">
+      <div class="brand-logo">
+        <span class="logo-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+        <span class="logo-text">Thread</span>
       </div>
-      <div class="mid-section">
-        <div class="inputters">
-          <label for="email">Email:</label>
-          <input type="email" class="email">
+      <div class="brand-copy">
+        <h1>Track your orders,<br>all in one place.</h1>
+        <p>Create an account and start tracking in minutes.</p>
+      </div>
+    </aside>
+
+    <main class="auth-panel">
+      <div class="auth-form">
+        <p class="auth-eyebrow">Keep track of your order</p>
+        <h2 class="auth-title">Sign Up</h2>
+
+        <div class="field">
+          <label for="signup-email">Email</label>
+          <input type="email" id="signup-email" class="email" placeholder="you@example.com" autocomplete="email">
         </div>
-        <div class="inputters">
-          <label for="password">Password:</label>
-          <input type="password" class="password">
-        </div>
-        <div class="inputters" id="re-pass-enter">
-          <div class="wrapper">
-            <label for="password" id="re-confirm">Re-enter:</label>
-            <input type="password" class="re-password" placeholder="re-enter password">
+
+        <div class="field">
+          <label for="signup-password">Password</label>
+          <input type="password" id="signup-password" class="password" placeholder="••••••••" autocomplete="new-password">
+          <div class="password-strength" id="password-strength" aria-live="polite">
+            <div class="strength-track" aria-hidden="true"><span class="strength-fill"></span></div>
+            <span class="strength-label" id="strength-label"></span>
           </div>
-          <!-- Error display here -->
+          <p class="password-hint">Use at least 8 characters with uppercase, lowercase, number, and symbol.</p>
         </div>
+
+        <div class="field" id="re-pass-enter">
+          <label for="signup-re-password">Re-enter Password</label>
+          <input type="password" id="signup-re-password" class="re-password" placeholder="Re-enter password" autocomplete="new-password">
+        </div>
+
+        <button type="button" class="submit auth-btn">Sign Up</button>
+
+        <p class="auth-footer">Have an account already? <a href="index.html">Log in</a></p>
       </div>
-      <div class="lower-section">
-        <p class="login-link">Have an account already? <span style="font-weight: bold;"><a href="index.html">Log in</a></span></p>
-        <button type="button" class="submit">Sign Up</button>
-      </div>
-    </div>
-    <div class="brand">
-      <svg class="brand-name" viewBox="0 0 500 600" xmlns="http://www.w3.org/2000/svg">
-        <rect width="500" height="600" fill="url(#brandGrad)" rx="20"/>
-        
-        <circle cx="250" cy="200" r="80" fill="white" opacity="0.1"/>
-        <circle cx="250" cy="200" r="60" fill="white" opacity="0.15"/>
-        <circle cx="250" cy="200" r="40" fill="white" opacity="0.2"/>
-        
-        <path d="M 150 350 L 250 280 L 350 350 L 250 420 Z" fill="white" opacity="0.15"/>
-        <rect x="200" y="450" width="100" height="80" rx="10" fill="white" opacity="0.1"/>
-        
-        <line x1="100" y1="100" x2="400" y2="100" stroke="white" stroke-width="2" opacity="0.2"/>
-        <line x1="100" y1="500" x2="400" y2="500" stroke="white" stroke-width="2" opacity="0.2"/>
-        
-        <text x="250" y="220" font-family="Montserrat, sans-serif" font-size="48" font-weight="800" fill="white" text-anchor="middle" opacity="0.9">
-          Thread
-        </text>
-        
-        <text x="250" y="255" font-family="Roboto, sans-serif" font-size="16" fill="white" text-anchor="middle" opacity="0.7">
-          Track Your Orders
-        </text>
-        
-        <defs>
-          <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" style="stop-color:#6a6a6a;stop-opacity:1" />
-            <stop offset="50%" style="stop-color:#5a5a5a;stop-opacity:1" />
-            <stop offset="100%" style="stop-color:#4a4a4a;stop-opacity:1" />
-          </linearGradient>
-        </defs>
-      </svg>
-    </div>
+    </main>
   </div>
+
   <div class="modal-wrapper">
     <div class="modal-popup" id="loading">
       <svg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-        <circle 
-          cx="50" 
-          cy="50" 
-          r="40" 
-          stroke="#e0e0e0" 
-          stroke-width="8" 
-          fill="none"
-        />
-        <circle 
-          cx="50" 
-          cy="50" 
-          r="40" 
-          stroke="#3b82f6" 
-          stroke-width="8" 
-          fill="none"
-          stroke-dasharray="251.2"
-          stroke-dashoffset="62.8"
-          stroke-linecap="round"
-        >
-          <animateTransform
-            attributeName="transform"
-            type="rotate"
-            from="0 50 50"
-            to="360 50 50"
-            dur="1s"
-            repeatCount="indefinite"
-          />
+        <circle cx="50" cy="50" r="40" stroke="#e0e0e0" stroke-width="8" fill="none" />
+        <circle cx="50" cy="50" r="40" stroke="#3b82f6" stroke-width="8" fill="none"
+          stroke-dasharray="251.2" stroke-dashoffset="62.8" stroke-linecap="round">
+          <animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50"
+            dur="1s" repeatCount="indefinite" />
         </circle>
       </svg>
     </div>
-    <div class="modal-popup" id="error">
-      <h2 class="loading-text">Oopss! An error occured</h2>
-      <p id="error-msg">Please try again later</p>
-      <button class="success-btn">ok</button>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="signup-toast" class="toast" role="status" aria-live="polite">
+    <div class="toast-icon" aria-hidden="true"></div>
+    <div class="toast-text">
+      <h2 class="toast-title"></h2>
+      <p class="toast-subtitle"></p>
+    </div>
+    <button type="button" class="toast-close" aria-label="Dismiss notification">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M1.5 1.5L10.5 10.5M10.5 1.5L1.5 10.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <div class="toast-progress" aria-hidden="true">
+      <div class="toast-progress-bar"></div>
     </div>
   </div>
-  <div id="success">
-    <h2 class="loading-text">Account created!</h2>
+
+  <!-- App launch screen (shown while an existing session is redirected) -->
+  <div class="launch-screen is-hidden" id="launch-screen" role="status" aria-live="polite">
+    <div class="launch-inner">
+      <div class="launch-brand">
+        <span class="logo-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="launch-title">Thread</span>
+      </div>
+      <span class="sp launch-spinner" aria-hidden="true"></span>
+      <p class="launch-text">Loading your orders...</p>
+    </div>
   </div>
+
   <script src="credentials-retriever.js"></script>
 </body>
 </html>

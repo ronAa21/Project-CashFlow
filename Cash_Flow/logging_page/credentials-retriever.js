@@ -3,34 +3,126 @@
 
 let email = document.querySelector(".email");
 let password = document.querySelector(".password");
+let rePass = document.querySelector(".re-password");
 
-// this is for the error display
-let rePassEnter = document.getElementById("re-pass-enter");
-let errorText = document.createElement("p");
-errorText.classList = "error-text";
-errorText.style.color = "red";
-
-let checkExistingError = document.querySelector(".error-text"); // avoid duplicates
-
-// modal display
+// loading modal
 let modalWrapper = document.querySelector(".modal-wrapper");
 let loading = document.getElementById("loading");
-let success = document.getElementById("success");
-let errorDisp = document.getElementById("error");
-let errorMsg = document.getElementById("error-msg");
 
-let successBtn = document.querySelector(".success-btn")
+// password strength
+const passwordStrength = document.getElementById("password-strength");
+const strengthLabel = document.getElementById("strength-label");
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function isValidEmail(email) {
+  if (typeof email !== "string" || email.length === 0 || email.length > 254) return false;
+  if (!EMAIL_PATTERN.test(email)) return false;
+
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return false;
+  if (local.length > 64 || local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+  if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) return false;
+
+  return true;
+}
+
+function isStrongPassword(value) {
+  return value.length >= 8 &&
+    /[a-z]/.test(value) &&
+    /[A-Z]/.test(value) &&
+    /\d/.test(value) &&
+    /[^A-Za-z0-9]/.test(value);
+}
+
+function updatePasswordStrength() {
+  const value = password.value;
+
+  passwordStrength.classList.remove("weak", "strong");
+
+  if (value === "") {
+    strengthLabel.textContent = "";
+    return;
+  }
+
+  if (isStrongPassword(value)) {
+    passwordStrength.classList.add("strong");
+    strengthLabel.textContent = "Strong password";
+  } else {
+    passwordStrength.classList.add("weak");
+    strengthLabel.textContent = "Weak password";
+  }
+}
+
+password.addEventListener("input", updatePasswordStrength);
+
+// toast notification
+const signupToast = document.getElementById("signup-toast");
+const toastIcon = signupToast.querySelector(".toast-icon");
+const toastTitle = signupToast.querySelector(".toast-title");
+const toastSubtitle = signupToast.querySelector(".toast-subtitle");
+const toastProgressBar = signupToast.querySelector(".toast-progress-bar");
+let toastTimer = null;
+let toastHideTimer = null;
+
+const TOAST_ICONS = {
+  success: '<svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warning: '<svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 3v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="12.2" r="1.2" fill="currentColor"/></svg>',
+  error: '<svg viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+};
+
+const TOAST_TITLES = {
+  success: "Success",
+  warning: "Warning",
+  error: "Error"
+};
+
+const TOAST_DURATION = 3000;
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  clearTimeout(toastHideTimer);
+  signupToast.classList.remove("show");
+  signupToast.classList.add("hide");
+  toastHideTimer = setTimeout(() => {
+    signupToast.style.display = "none";
+    signupToast.classList.remove("hide");
+  }, 450);
+}
+
+function showToast(message, status) {
+  const type = ["success", "warning", "error"].includes(status) ? status : "warning";
+
+  clearTimeout(toastTimer);
+  clearTimeout(toastHideTimer);
+
+  signupToast.classList.remove("hide", "show", "success", "warning", "error");
+  signupToast.classList.add(type);
+
+  toastIcon.innerHTML = TOAST_ICONS[type];
+  toastTitle.textContent = TOAST_TITLES[type];
+  toastSubtitle.textContent = message;
+
+  // Reset the countdown bar so it replays cleanly
+  toastProgressBar.style.animation = "none";
+  void toastProgressBar.offsetWidth;
+  toastProgressBar.style.animation = "";
+
+  signupToast.style.display = "flex";
+  void signupToast.offsetWidth;
+  signupToast.classList.add("show");
+
+  toastTimer = setTimeout(hideToast, TOAST_DURATION);
+}
+
+signupToast.querySelector(".toast-close").addEventListener("click", hideToast);
 
 const existingToken = localStorage.getItem("token");
 const existingRole = localStorage.getItem("role");
 
 if(existingToken && existingRole) {
-  if(modalWrapper && loading) {
-        modalWrapper.style.display = "flex";
-        modalWrapper.classList.add("active");
-        loading.style.display = "flex";
-        loading.classList.add("active");
-    }
+  const launchScreen = document.getElementById("launch-screen");
+  if (launchScreen) launchScreen.classList.remove("is-hidden");
 
     // Redirect based on role
     if (existingRole === "manager") {
@@ -40,34 +132,53 @@ if(existingToken && existingRole) {
     }
 }
 
+const signupBtn = document.querySelector(".submit");
+
+function setSignupLoading(isLoading) {
+  signupBtn.classList.toggle("is-loading", isLoading);
+  signupBtn.disabled = isLoading;
+  signupBtn.setAttribute("aria-busy", String(isLoading));
+
+  if (isLoading) {
+    signupBtn.innerHTML = '<span class="sp" aria-hidden="true"></span><span>Signing up...</span>';
+  } else {
+    signupBtn.textContent = "Sign Up";
+  }
+}
+
 document.querySelector(".submit").addEventListener("click", async function(e) {
   e.preventDefault();
 
-  let signEmail = email.value.trim().toLowerCase()
+  let signEmail = email.value.trim().toLowerCase();
   let signPass = password.value.trim();
-  let rePass = document.querySelector(".re-password");
 
-  errorText.remove();
-
-  if (email.value === "") {
-    errorText.textContent = "Email cannot be empty";
-    rePassEnter.appendChild(errorText);
+  if (email.value.trim() === "") {
+    showToast("Email cannot be empty", "warning");
+    email.focus();
+    return;
+  } else if (!isValidEmail(signEmail)) {
+    showToast("Please enter a valid email address", "warning");
+    email.focus();
     return;
   } else if(password.value === "") {
-    errorText.textContent = "Password cannot be empty";
-    rePassEnter.appendChild(errorText);
+    showToast("Password cannot be empty", "warning");
+    password.focus();
+    return;
+  } else if(!isStrongPassword(signPass)) {
+    showToast("Password is too weak. Use at least 8 characters with uppercase, lowercase, number, and symbol.", "warning");
+    password.focus();
     return;
   } else if(rePass.value === ""){
-    errorText.textContent = "Please re-enter password";
-    rePassEnter.appendChild(errorText);
+    showToast("Please re-enter your password", "warning");
+    rePass.focus();
     return;
-  } else if(password.value !== document.querySelector(".re-password").value) {
-    errorText.textContent = "password do not match";
-    rePassEnter.appendChild(errorText);
+  } else if(password.value !== rePass.value) {
+    showToast("Passwords do not match", "warning");
+    rePass.focus();
     return;
   }
 
-  openModal(loading);
+  setSignupLoading(true);
 
   try {
     const res = await fetch("/project/signup", {
@@ -82,20 +193,14 @@ document.querySelector(".submit").addEventListener("click", async function(e) {
       throw new Error(data.message || "Signup failed");
     }
 
-    closeModal(loading);
-
-    showSuccessPill();
+    showToast("Account created! Redirecting to log in...", "success");
 
     setTimeout(() => {
       window.location.replace("/");
-    }, 2000);
+    }, 2200);
   } catch (error) {
-    closeModal(loading);
-
-    setTimeout(() => {
-      errorMsg.textContent = error.message;
-      openModal(errorDisp);
-    }, 2000)
+    setSignupLoading(false);
+    showToast(error.message || "Signup failed", "error");
   }
 });
 
@@ -118,14 +223,3 @@ function closeModal(modalElement) {
       modalElement.style.display = "none";
   }, 300);
 }
-
-function showSuccessPill() {
- modalWrapper.style.display = "none"; // Hide the dark background
- success.style.display = "flex"; // This triggers the slideDownBounce animation 
-}
-
-document.querySelectorAll(".success-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    closeModal(errorDisp);
-  })
-})

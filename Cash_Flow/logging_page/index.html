@@ -1,553 +1,68 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&family=Roboto:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
-  <title>Welcome</title>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <title>Login — Thread</title>
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <style>
-    /* General traits */
-    body {
-      margin: 0;
-      background: linear-gradient(-45deg, #d9d9d9, #c5c5c5, #b8b8b8, #cacaca);
-      background-size: 400% 400%;
-      animation: gradientShift 15s ease infinite;
-      margin: 50px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-    }
-
-    body::-webkit-scrollbar {
-      display: none;                /* Chrome, Safari */
-    }
-
-    @keyframes gradientShift {
-      0% {
-        background-position: 0% 50%;
-      }
-      50% {
-        background-position: 100% 50%;
-      }
-      100% {
-        background-position: 0% 50%;
-      }
-    }
-
-    h1, h2, p, label, a {
-      margin: 0;
-      color: white;
-    }
-
-    h1, h2 {
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 700;
-    }
-
-    p, label, input, button {
-      font-family: 'Roboto', sans-serif;
-    }
-
-    label {
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: 1px;
-      align-self: center;
-      text-transform: uppercase;
-    }
-
-    input {
-      width: 80%;
-      border: none;
-      height: 45px;
-      padding: 0 15px;
-      font-size: 16px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.95);
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    }
-
-    input:focus {
-      outline: none;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
-      transform: translateY(-2px);
-      background: white;
-    }
-
-    a {
-      text-decoration: none;
-      transition: opacity 0.3s ease;
-    }
-
-    a:hover {
-      opacity: 0.8;
-    }
-
-    button {
-      border: none;
-      padding: 14px 28px;
-      width: 200px;
-      border-radius: 12px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: 600;
-      transition: all 0.3s ease;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      background: linear-gradient(135deg, #6a6a6a 0%, #4a4a4a 100%);
-      color: white;
-    }
-
-    button:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-      background: linear-gradient(135deg, #7a7a7a 0%, #5a5a5a 100%);
-    }
-
-    button:active {
-      transform: translateY(0);
-    }
-
-    /* Title Website */
-
-    .title-container {
-      display: flex;
-      justify-content: center;
-      margin-bottom: 40px;
-    }
-
-    .website-name {
-      color: #2c2c2c;
-      font-size: 56px;
-      font-weight: 800;
-      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
-      letter-spacing: 2px;
-    }
-
-    /* Panel */
-
-    .login-panel {
-      background: rgba(84, 84, 84, 0.85);
-      backdrop-filter: blur(10px);
-      padding: 40px;
-      border-radius: 24px;
-      display: flex; 
-      justify-content: center;
-      width: 40%;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-    }
-
-    .content-panel {
-      background: linear-gradient(145deg, #3d3d3d 0%, #2e2e2e 100%);
-      display: inline-block;
-      border-radius: 20px;
-      padding: 40px 50px;
-      width: 100%;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    }
-
-    /* Top section */ 
-    .top-section {
-      display: flex;
-      flex-direction: column;
-      gap: 15px;
-    }
-
-    .title-page {
-      font-size: 48px;
-      font-weight: 800;
-      letter-spacing: 1px;
-    }
-
-    .signup-link {
-      font-size: 15px;
-      opacity: 0.9;
-    }
-
-    .signup-link a {
-      color: #a8d8ff;
-      font-weight: bold;
-    }
-
-    .signup-link a:hover {
-      color: #8ac9ff;
-    }
-
-    /* Middle Section */ 
-    .mid-section {
-      margin-top: 40px;
-    }
-
-    .inputters {
-      display: flex;
-      gap: 40px;
-      margin-bottom: 25px;
-      align-items: center;
-    }
-
-    #password-section {
-      flex-direction: column;
-      gap: 25px;
-      align-items: flex-start;
-    }
-
-    .wrapper {
-      display: flex;
-      gap: 15px;
-      width: 100%;
-      align-items: center;
-    }
-
-    .login-password {
-      width: 100%;
-    }
-
-    .error-display {
-      color: #ff6b6b;
-      font-size: 14px;
-      font-weight: 500;
-      min-height: 20px;
-    }
-
-    /* Lower Section */
-    .lower-section {
-      margin-top: 40px;
-      display: flex;
-      justify-content: center;
-    }
-
-    /* --- MODERN MODAL WRAPPER --- */
-    .modal-wrapper {
-        display: none;
-        position: fixed;
-        background-color: rgba(0, 0, 0, 0.6); /* Lighter, more modern dim */
-        backdrop-filter: blur(12px); /* Stronger blur on background */
-        width: 100%;
-        height: 100%;
-        top: 0;
-        left: 0;
-        justify-content: center;
-        align-items: center;
-        z-index: 1000;
-        opacity: 0; /* For fade in animation */
-        transition: opacity 0.3s ease;
-    }
-
-    /* Class to trigger fade in via JS */
-    .modal-wrapper.active {
-        opacity: 1;
-    }
-
-    /* --- MODERN STANDARD MODAL (Loading, Success, Error) --- */
-    .modal-popup {
-        display: none;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-        gap: 20px;
-        font-size: 20px;
-        
-        /* Glassmorphism Style */
-        background: rgba(40, 40, 40, 0.9);
-        border: 1px solid rgba(255, 255, 255, 0.1); /* Subtle highlight border */
-        padding: 40px 50px;
-        border-radius: 24px;
-        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-        color: white;
-        text-align: center;
-        
-        /* Animation defaults */
-        transform: scale(0.9);
-        opacity: 0;
-        transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); /* Bouncy transition */
-    }
-
-    /* Active state for standard modal */
-    .modal-popup.active {
-        transform: scale(1);
-        opacity: 1;
-    }
-
-    .heading {
-        font-family: 'Montserrat', sans-serif;
-        font-weight: 700;
-        margin-bottom: 5px;
-    }
-
-    .sub-heading {
-        font-size: 16px;
-        opacity: 0.8;
-    }
-
-    .ok-btn {
-        margin-top: 10px;
-        background: white;
-        color: black;
-        width: 120px;
-        padding: 10px;
-    }
-
-    .ok-btn:hover {
-        background: #e0e0e0;
-        color: black;
-    }
-
-    /* --- THE WELCOME POPUP ANIMATION --- */
-    #welcome-popup {
-      display: none; /* JS toggles this */
-      position: fixed; /* Fixed is better so it floats over everything */
-      top: 30px;
-      left: 50%;
-      /* Centering trick for fixed elements */
-      transform: translateX(-50%); 
-      z-index: 2000;
-
-      flex-direction: row;
-      align-items: center;
-      gap: 15px;
-
-      /* Modern Pill Shape */
-      background: rgba(50, 50, 50, 0.95);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      padding: 15px 40px;
-      border-radius: 50px; /* Pill shape */
-      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
-      color: white;
-      
-      /* The Animation Logic */
-      animation: slideDownBounce 0.8s cubic-bezier(0.68, -0.55, 0.265, 1.55) forwards;
-    }
-
-    /* Green dot to indicate success inside welcome */
-    #welcome-popup::before {
-        content: '';
-        display: block;
-        width: 12px;
-        height: 12px;
-        background-color: #4ade80; /* Success Green */
-        border-radius: 50%;
-        box-shadow: 0 0 10px #4ade80;
-    }
-
-  /* ANIMATION */
-  @keyframes slideDownBounce {
-    0% {
-        top: -100px; /* Start off screen */
-        opacity: 0;
-        transform: translateX(-50%) scale(0.8);
-    }
-    60% {
-        top: 40px; /* Go slightly lower than final position */
-        opacity: 1;
-        transform: translateX(-50%) scale(1.05);
-    }
-    100% {
-        top: 30px; /* Settle */
-        opacity: 1;
-        transform: translateX(-50%) scale(1);
-    }
-  }
-
-    /* Mobile Responsiveness */
-    @media (max-width:768px) {
-
-      /* General */
-      body {
-        margin: 30px 20px;
-      }
-
-      label {
-        font-size: 14px;
-        font-weight: 600;
-        letter-spacing: 0.5px;
-      }
-
-      input {
-        font-size: 15px;
-        height: 44px;
-        padding: 0 14px;
-        width: 100%;
-      }
-
-      button {
-        width: 100%;
-        padding: 14px 20px;
-        font-size: 15px;
-      }
-
-      /* Panel */
-      .login-panel {
-        padding: 25px;
-        width: 100%;
-        max-width: 500px;
-      }
-
-      .content-panel {
-        width: 100%;
-        padding: 30px 25px;
-      }
-
-      /* Top section */ 
-      .top-section {
-        display: flex;
-        flex-direction: column;
-        text-align: center;
-        gap: 12px;
-      }
-
-      .title-page {
-        font-size: 40px;
-      }
-
-      .website-name {
-        font-size: 44px;
-      }
-
-      /* Middle Section */ 
-      .mid-section {
-        margin-top: 35px;
-      }
-
-      .inputters {
-        gap: 12px;
-        flex-direction: column;
-        align-items: stretch;
-      }
-
-      .wrapper {
-        flex-direction: column;
-        gap: 12px;
-      }
-
-      .login-password {
-        width: 100%;
-      }
-
-      label {
-        align-self: flex-start;
-      }
-    }
-
-    /* For Phone */
-    @media (max-width:450px) {
-      
-      body {
-        margin: 15px 10px;
-      }
-
-      .website-name {
-        font-size: 38px;
-      }
-
-      .title-page {
-        font-size: 34px;
-      }
-
-      .signup-link {
-        font-size: 13px;
-      }
-
-      .login-panel {
-        padding: 20px;
-      }
-
-      .content-panel {
-        padding: 25px 18px;
-      }
-
-      input {
-        font-size: 14px;
-        height: 42px;
-      }
-
-      button {
-        padding: 13px 18px;
-        font-size: 14px;
-      }
-
-      a {
-        display: block;
-        margin-top: 3px;
-      }
-
-      .lower-section {
-        margin-top: 35px;
-      }
-    }
-
-  </style>
+  <link rel="stylesheet" href="login.css">
 </head>
 
 <body>
-  <div class="title-container">
-    <h2 class="website-name">Thread</h2>
-  </div>
-  <div class="login-panel">
-    <div class="content-panel">
-      <div class="top-section">
-        <h1 class="title-page">Login</h1>
-        <p class="signup-link">Don't have an account? <span style="font-weight: bold;"><a href="signupPage.html">Sign Up!</a></span></p>
+  <div class="auth-layout">
+    <aside class="auth-brand">
+      <div class="brand-logo">
+        <span class="logo-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+        <span class="logo-text">Thread</span>
       </div>
-      <div class="mid-section">
-        <div class="inputters">
-          <label for="email">Email:</label>
-          <input type="email" class="login-email">
+      <div class="brand-copy">
+        <h1>Track your orders,<br>all in one place.</h1>
+        <p>Log in to see where every order stands.</p>
+      </div>
+    </aside>
+
+    <main class="auth-panel">
+      <div class="auth-form">
+        <h2 class="auth-title">Login</h2>
+        <p class="auth-switch">Don't have an account? <a href="signupPage.html">Sign Up!</a></p>
+
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input type="email" id="login-email" class="login-email" placeholder="you@example.com" autocomplete="email">
         </div>
-        <div class="inputters" id="password-section">
-          <div class="wrapper">
-            <label for="password">Password:</label>
-            <input type="password" class="login-password">
+
+        <div class="field">
+          <div class="label-row">
+            <label for="login-password">Password</label>
+            <a href="forgot-password.html" class="forgot-link">Forgot password?</a>
           </div>
-          <div class="error-display">
-            <!-- Display the error text here -->
-          </div>
+          <input type="password" id="login-password" class="login-password" placeholder="••••••••" autocomplete="current-password">
         </div>
+
+        <div class="error-display">
+          <!-- Display the error text here -->
+        </div>
+
+        <button type="button" class="log-submit auth-btn">Login</button>
       </div>
-      <div class="lower-section">
-        <button class="log-submit">Login</button>
-      </div>
-    </div>
+    </main>
   </div>
 
   <div class="modal-wrapper">
     <div class="modal-popup" id="loading">
       <svg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-        <circle 
-          cx="50" 
-          cy="50" 
-          r="40" 
-          stroke="#e0e0e0" 
-          stroke-width="8" 
-          fill="none"
-        />
-        <circle 
-          cx="50" 
-          cy="50" 
-          r="40" 
-          stroke="#3b82f6" 
-          stroke-width="8" 
-          fill="none"
-          stroke-dasharray="251.2"
-          stroke-dashoffset="62.8"
-          stroke-linecap="round"
-        >
-          <animateTransform
-            attributeName="transform"
-            type="rotate"
-            from="0 50 50"
-            to="360 50 50"
-            dur="1s"
-            repeatCount="indefinite"
-          />
+        <circle cx="50" cy="50" r="40" stroke="#e0e0e0" stroke-width="8" fill="none" />
+        <circle cx="50" cy="50" r="40" stroke="#3b82f6" stroke-width="8" fill="none"
+          stroke-dasharray="251.2" stroke-dashoffset="62.8" stroke-linecap="round">
+          <animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50"
+            dur="1s" repeatCount="indefinite" />
         </circle>
       </svg>
     </div>
@@ -562,144 +77,115 @@
     </div>
   </div>
 
-  <!-- Welcome modal -->
-  <div id="welcome-popup">
-    <h2 class="heading" id="welcome-heading">Welcome User</h2>
+  <!-- Welcome toast -->
+  <div id="welcome-popup" role="status" aria-live="polite">
+    <div class="welcome-icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 8.5L6.5 12L13 4.5" stroke="#5fd38d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="welcome-text">
+      <h2 class="welcome-title" id="welcome-heading">Welcome back</h2>
+      <p class="welcome-subtitle" id="welcome-subtitle"></p>
+    </div>
+    <button type="button" class="welcome-close" aria-label="Dismiss notification">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M1.5 1.5L10.5 10.5M10.5 1.5L1.5 10.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <div class="welcome-progress" aria-hidden="true">
+      <div class="welcome-progress-bar"></div>
+    </div>
   </div>
+
+  <!-- Sample Credentials Floating Button -->
+  <button type="button" class="credentials-fab" id="credentials-fab" aria-controls="wrapper-modal-credentials" aria-expanded="false">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <circle cx="5.5" cy="10.5" r="3" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M7.8 8.2L13.5 2.5M11.2 4.8L13 6.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    Sample Credentials
+  </button>
+
+  <!-- Sample Credentials Modal -->
+  <div id="wrapper-modal-credentials" role="dialog" aria-modal="true" aria-labelledby="credentials-title">
+    <div class="credentials-modal">
+      <div class="credentials-header">
+        <div class="credentials-brand">
+          <span class="logo-mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <h2 id="credentials-title">Sample Credentials</h2>
+        </div>
+        <button type="button" class="credentials-close" aria-label="Close credentials modal">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M1.5 1.5L12.5 12.5M12.5 1.5L1.5 12.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="credentials-body">
+        <p class="credentials-note">These are test credentials. Copy them to try out the app.</p>
+
+        <div class="cred-group">
+          <h3>Manager account</h3>
+          <div class="cred-fields">
+            <div class="cred-field">
+              <span class="cred-value">manager@cashflow.local</span>
+              <button type="button" class="copy-btn" data-copy="manager@cashflow.local">Copy</button>
+            </div>
+            <div class="cred-field">
+              <span class="cred-value">Manager123!</span>
+              <button type="button" class="copy-btn" data-copy="Manager123!">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="cred-group">
+          <h3>Customer (1) account</h3>
+          <div class="cred-fields">
+            <div class="cred-field">
+              <span class="cred-value">maria.santos@example.com</span>
+              <button type="button" class="copy-btn" data-copy="maria.santos@example.com">Copy</button>
+            </div>
+            <div class="cred-field">
+              <span class="cred-value">Customer123!</span>
+              <button type="button" class="copy-btn" data-copy="Customer123!">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="cred-group">
+          <h3>Customer (2) account</h3>
+          <div class="cred-fields">
+            <div class="cred-field">
+              <span class="cred-value">james.cruz@example.com</span>
+              <button type="button" class="copy-btn" data-copy="james.cruz@example.com">Copy</button>
+            </div>
+            <div class="cred-field">
+              <span class="cred-value">Customer123!</span>
+              <button type="button" class="copy-btn" data-copy="Customer123!">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="got-it-btn">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- App launch screen (shown while an existing session is redirected) -->
+  <div class="launch-screen is-hidden" id="launch-screen" role="status" aria-live="polite">
+    <div class="launch-inner">
+      <div class="launch-brand">
+        <span class="logo-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="launch-title">Thread</span>
+      </div>
+      <span class="sp launch-spinner" aria-hidden="true"></span>
+      <p class="launch-text">Loading your orders...</p>
+    </div>
+  </div>
+
+  <script src="login.js"></script>
 </body>
-</html>
-  <script>
-
-// logic for login
-let loginEmail = document.querySelector(".login-email");
-let loginPass = document.querySelector(".login-password");
-
-let errorDisplay = document.querySelector(".error-display");
-let errorContent = document.createElement("p");
-errorContent.className = "error-text";
-errorContent.style.color = "red";
-
-// loading/Error states
-let modalWrapper = document.querySelector(".modal-wrapper");
-
-// loading modal
-let loading = document.getElementById("loading");
-let success = document.getElementById("success");
-let errorDisp = document.getElementById("error");
-
-// auto logs if token exist
-const existingToken = localStorage.getItem("token");
-const existingRole = localStorage.getItem("role");
-
-if(existingToken && existingRole) {
-  state(loading)
-  if(existingRole === "manager") {
-    window.location.replace("/manager");
-  } else {
-    window.location.replace("/customer");
-  }
-}
-
-// login process
-
-document.querySelector(".log-submit").addEventListener("click", async function(e) {
-  e.preventDefault();
-
-  let logEmail = loginEmail.value.trim().toLowerCase();
-  let logPass = loginPass.value.trim();
-
-  errorDisplay.innerHTML = "";
-
-  state(loading);
-
-  try {
-    const res = await fetch("/project/login", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      email: logEmail,
-      password: logPass
-    })
-  });
-
-    const data = await res.json();
-
-      if(!res.ok) {
-        throw new Error(data.message || "Something went wrong");
-      }
-
-      localStorage.setItem("token", data.token);   // ✅ STORE TOKEN
-      localStorage.setItem("role", data.user.role);
-
-      close(loading);
-
-      welcomeModal(logEmail);
-
-      // ✅ role-based redirect
-      setTimeout(() => {
-        if (data.user.role === "manager") {
-          window.location.replace("/manager");
-        } else {
-          window.location.replace("/customer");
-        }
-      }, 2000)
-
-    } catch (error) {
-      loading.classList.remove("active");
-      loading.style.display = "none";
-
-      state(errorDisp);
-
-      errorContent.textContent = error.message;
-      errorDisplay.appendChild(errorContent);
-  }
-
-});
-
-function state(modalElement) {
-  // 1. Show wrapper
-  modalWrapper.style.display = "flex";
-  // Force reflow
-  void modalWrapper.offsetWidth; 
-  modalWrapper.classList.add("active"); // Fades in background
-
-  // 2. Show specific popup
-  modalElement.style.display = "flex";
-  // Force reflow
-  void modalElement.offsetWidth;
-  modalElement.classList.add("active"); // Pops in content
-}
-
-function close(modalElement) {
-  modalWrapper.classList.remove("active");
-  modalElement.classList.remove("active");
-    
-  // Wait for CSS transition to finish before hiding display:none
-  setTimeout(() => {
-      modalWrapper.style.display = "none";
-      modalElement.style.display = "none";
-  }, 300);
-}
-
-function welcomeModal(user) {
-  modalWrapper.style.display = "none";
-
-  let popup = document.getElementById("welcome-popup");
-  let heading = document.getElementById("welcome-heading");
-
-  heading.textContent = `Welcome ${user}`;
-
-  popup.style.display = "flex";
-}
-
-document.querySelectorAll(".ok-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    close(success);
-    close(errorDisp);
-  });
-});
-
-  </script>
 </html>

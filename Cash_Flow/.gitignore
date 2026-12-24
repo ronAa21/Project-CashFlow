@@ -11,3 +11,5 @@ dist/
 # System files (Mac/Windows junk)
 .DS_Store
 Thumbs.db
+# Uploaded garment photos
+uploads/

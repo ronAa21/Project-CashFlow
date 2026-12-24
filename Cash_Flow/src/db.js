@@ -5,7 +5,7 @@ dotenv.config();
 
 const pool = mysql.createPool({
   host: process.env.HOST,
-  user: process.env.USER,
+  user: process.env.DB_USER || process.env.USER,
   port: process.env.DB_PORT || 3307,
   password: process.env.PASSWORD,
   database: process.env.DB_NAME,

@@ -3,8 +3,39 @@ import { pool } from "../db.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
+import multer from "multer";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+import { fileURLToPath } from "url";
+import { isMailConfigured, sendPasswordResetEmail } from "../mailer.js";
 
 dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const uploadsDir = path.join(__dirname, "../../uploads");
+
+fs.mkdirSync(uploadsDir, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, uploadsDir),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase() || ".jpg";
+      const prefix = req.params.orderId
+        ? `order_${req.params.orderId}`
+        : `post_${req.params.postId}`;
+      cb(null, `${prefix}_${Date.now()}${ext}`);
+    }
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const allowed = ["image/jpeg", "image/png", "image/webp"];
+    if (allowed.includes(file.mimetype)) return cb(null, true);
+    cb(new Error("Only PNG, JPG or WEBP images are allowed"));
+  }
+});
 
 const router = express.Router();
 
@@ -36,10 +67,175 @@ function check(req, res, next) {
   }
 }
 
+// ===== Notifications + Community helpers =====
+const POST_TYPES = ["announcement", "new_design", "promo", "tip"];
+
+async function createNotification({ audience, customerId = null, type, title, linkTab = null, linkId = null }) {
+  await pool.query(
+    "INSERT INTO notifications (audience, customer_id, type, title, link_tab, link_id) VALUES (?, ?, ?, ?, ?, ?)",
+    [audience, customerId, type, title, linkTab, linkId]
+  );
+}
+
+async function notifyCustomersAboutPost(post) {
+  if (!post.notify_customers) return;
+  const [customers] = await pool.query("SELECT id FROM customers");
+  for (const customer of customers) {
+    await createNotification({
+      audience: "customer",
+      customerId: customer.id,
+      type: "post",
+      title: `New post from Thread Shop: ${post.title}`,
+      linkTab: "community",
+      linkId: post.id
+    });
+  }
+}
+
+// Publishes any scheduled posts whose time has come and notifies manager / customers
+async function publishDuePosts() {
+  const [duePosts] = await pool.query(
+    "SELECT * FROM posts WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW()"
+  );
+
+  for (const post of duePosts) {
+    await pool.query(
+      "UPDATE posts SET status = 'published', published_at = NOW() WHERE id = ?",
+      [post.id]
+    );
+
+    await createNotification({
+      audience: "manager",
+      type: "post",
+      title: `Your scheduled post went live: ${post.title}`,
+      linkTab: "community",
+      linkId: post.id
+    });
+
+    await notifyCustomersAboutPost(post);
+  }
+}
+
+function formatPostForResponse(post, liked = false) {
+  return { ...post, liked: Boolean(liked) };
+}
+
+function toMysqlDateTime(value) {
+  if (!value) return null;
+  const normalized = String(value).replace("T", " ").trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(normalized)) return `${normalized}:00`;
+  return normalized;
+}
+
+function statusNotificationTitle(orderName, status) {
+  const name = (orderName || "order").replace(/_/g, " ");
+  if (status === "ready") return `Your ${name} order is ready for pickup`;
+  if (status === "released") return `Your ${name} order has been released`;
+  if (status === "pending") return `Your ${name} order is pending`;
+  const label = status ? status.charAt(0).toUpperCase() + status.slice(1) : "Updated";
+  return `Your ${name} order is now in ${label}`;
+}
+
+// ===== Email validation + password reset helpers =====
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const RESET_TOKEN_TTL_MINUTES = 30;
+const RESET_RESEND_COOLDOWN_SECONDS = 45;
+
+function normalizeEmail(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function isValidEmail(email) {
+  if (typeof email !== "string" || email.length === 0 || email.length > 254) return false;
+  if (!EMAIL_PATTERN.test(email)) return false;
+
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return false;
+  if (local.length > 64 || local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+  if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) return false;
+
+  return true;
+}
+
+function isStrongResetPassword(password) {
+  return typeof password === "string" &&
+    password.length >= 8 &&
+    /\d/.test(password) &&
+    /[A-Z]/.test(password);
+}
+
+function hashResetToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+let passwordResetTableReady = null;
+
+function ensurePasswordResetTable() {
+  if (!passwordResetTableReady) {
+    passwordResetTableReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS password_resets (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        email VARCHAR(255) NOT NULL,
+        token_hash CHAR(64) NOT NULL,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_password_resets_token (token_hash),
+        INDEX idx_password_resets_user (user_id),
+        CONSTRAINT fk_password_resets_user
+          FOREIGN KEY (user_id) REFERENCES users (id)
+          ON DELETE CASCADE
+      ) ENGINE = InnoDB
+    `).catch((error) => {
+      passwordResetTableReady = null;
+      throw error;
+    });
+  }
+  return passwordResetTableReady;
+}
+
+async function findResetRecord(token) {
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
+
+  const [rows] = await pool.query(
+    `SELECT pr.id, pr.user_id, pr.email,
+            (pr.used_at IS NOT NULL) AS used,
+            (pr.expires_at <= NOW()) AS expired
+     FROM password_resets pr
+     WHERE pr.token_hash = ?
+     ORDER BY pr.id DESC
+     LIMIT 1`,
+    [hashResetToken(token)]
+  );
+
+  return rows[0] || null;
+}
+
 // for sign up
 router.post("/signup", async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const email = normalizeEmail(req.body.email);
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({
+        message: "Please enter a valid email address."
+      });
+    }
+
+    const isStrongPassword = typeof password === "string" &&
+      password.length >= 8 &&
+      /[a-z]/.test(password) &&
+      /[A-Z]/.test(password) &&
+      /\d/.test(password) &&
+      /[^A-Za-z0-9]/.test(password);
+
+    if (!isStrongPassword) {
+      return res.status(400).json({
+        message: "Password is too weak. Use at least 8 characters with uppercase, lowercase, number, and symbol."
+      });
+    }
 
     // check if email exits
     const [customers] = await pool.query(
@@ -83,7 +279,12 @@ router.post("/signup", async (req, res) => {
 
 // for login
 router.post("/login", async (req, res) => {
-  const { email, password } = req.body;
+  const { password } = req.body;
+  const email = normalizeEmail(req.body.email);
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ message: "Please enter a valid email address." });
+  }
 
   const [rows] = await pool.query(
     "select id, password_hash, role, customer_id from users where email = ?", [email]
@@ -119,6 +320,182 @@ router.post("/login", async (req, res) => {
   }
 });
 
+// ===== Forgot password =====
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "Please enter a valid email address." });
+    }
+
+    const [users] = await pool.query(
+      "SELECT id, email FROM users WHERE email = ?",
+      [email]
+    );
+
+    if (users.length === 0) {
+      return res.status(404).json({ message: "No account found with that email address." });
+    }
+
+    const user = users[0];
+
+    await ensurePasswordResetTable();
+
+    // Throttle repeated requests for the same account
+    const [recent] = await pool.query(
+      "SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS elapsed FROM password_resets WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+      [user.id]
+    );
+
+    if (recent.length > 0 && Number(recent[0].elapsed) < RESET_RESEND_COOLDOWN_SECONDS) {
+      const retryAfter = RESET_RESEND_COOLDOWN_SECONDS - Number(recent[0].elapsed);
+      return res.status(429).json({
+        message: `Please wait ${retryAfter}s before requesting another link.`,
+        retryAfter
+      });
+    }
+
+    const token = crypto.randomBytes(32).toString("hex");
+    const tokenHash = hashResetToken(token);
+
+    // Only the most recent link stays valid
+    await pool.query(
+      "UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL",
+      [user.id]
+    );
+
+    await pool.query(
+      "INSERT INTO password_resets (user_id, email, token_hash, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))",
+      [user.id, email, tokenHash, RESET_TOKEN_TTL_MINUTES]
+    );
+
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
+    const resetUrl = `${baseUrl}/reset-password.html?token=${token}`;
+
+    try {
+      await sendPasswordResetEmail({
+        to: email,
+        resetUrl,
+        expiresInMinutes: RESET_TOKEN_TTL_MINUTES
+      });
+    } catch (mailError) {
+      console.error("Failed to send reset email:", mailError.message);
+      return res.status(502).json({
+        message: "We couldn't send the reset email right now. Please try again."
+      });
+    }
+
+    const payload = {
+      message: "Password reset link sent",
+      email,
+      expiresInMinutes: RESET_TOKEN_TTL_MINUTES,
+      resendInSeconds: RESET_RESEND_COOLDOWN_SECONDS
+    };
+
+    // Without SMTP configured, the link is logged to the server console; expose it
+    // in the response too so the flow can still be tested locally.
+    if (!isMailConfigured()) {
+      payload.devResetUrl = resetUrl;
+    }
+
+    return res.json(payload);
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    return res.status(500).json({ message: "Something went wrong. Please try again." });
+  }
+});
+
+// Validate a reset link before showing the new-password form
+router.get("/reset-password/:token", async (req, res) => {
+  try {
+    await ensurePasswordResetTable();
+
+    const record = await findResetRecord(req.params.token);
+
+    if (!record) {
+      return res.status(400).json({ valid: false, message: "This reset link is invalid. Please request a new one." });
+    }
+
+    if (record.used) {
+      return res.status(400).json({ valid: false, message: "This reset link has already been used. Please request a new one." });
+    }
+
+    if (record.expired) {
+      return res.status(400).json({ valid: false, message: "This reset link has expired. Please request a new one." });
+    }
+
+    return res.json({ valid: true, email: record.email });
+  } catch (error) {
+    console.error("Validate reset token error:", error);
+    return res.status(500).json({ valid: false, message: "Something went wrong. Please try again." });
+  }
+});
+
+// Set a new password with a valid reset token
+router.post("/reset-password", async (req, res) => {
+  try {
+    const { token, password, confirmPassword } = req.body || {};
+
+    if (!isStrongResetPassword(password)) {
+      return res.status(400).json({
+        message: "Password must be at least 8 characters and include one number and one uppercase letter."
+      });
+    }
+
+    if (confirmPassword !== undefined && confirmPassword !== password) {
+      return res.status(400).json({ message: "Passwords do not match." });
+    }
+
+    await ensurePasswordResetTable();
+
+    const record = await findResetRecord(token);
+
+    if (!record) {
+      return res.status(400).json({ message: "This reset link is invalid. Please request a new one." });
+    }
+
+    if (record.used) {
+      return res.status(400).json({ message: "This reset link has already been used. Please request a new one." });
+    }
+
+    if (record.expired) {
+      return res.status(400).json({ message: "This reset link has expired. Please request a new one." });
+    }
+
+    const [users] = await pool.query(
+      "SELECT password_hash FROM users WHERE id = ?",
+      [record.user_id]
+    );
+
+    if (users.length === 0) {
+      return res.status(400).json({ message: "This account no longer exists." });
+    }
+
+    if (await bcrypt.compare(password, users[0].password_hash)) {
+      return res.status(400).json({ message: "Choose a password you haven't used before." });
+    }
+
+    const hashed = await bcrypt.hash(password, 10);
+
+    await pool.query(
+      "UPDATE users SET password_hash = ? WHERE id = ?",
+      [hashed, record.user_id]
+    );
+
+    // Invalidate this link and any other outstanding links for the account
+    await pool.query(
+      "UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL",
+      [record.user_id]
+    );
+
+    return res.json({ message: "Password reset successfully" });
+  } catch (error) {
+    console.error("Reset password error:", error);
+    return res.status(500).json({ message: "Something went wrong. Please try again." });
+  }
+});
+
 // display orders (For Customer view)
 router.get("/vieworders", check, async (req, res) => {
   try {
@@ -131,6 +508,7 @@ router.get("/vieworders", check, async (req, res) => {
         o.order_type,
         o.fabric_type,
         o.status,
+        o.photo_path,
         o.created_at,
         c.full_name,
         c.phone_number,
@@ -200,9 +578,24 @@ router.put("/updateorders/:id/status", check, managerOnly, async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
+    const [existingOrders] = await pool.query(
+      "SELECT order_name, customer_id FROM orders WHERE id = ?", [id]
+    );
+
     const [order] = await pool.query(
       "UPDATE orders SET status = ? WHERE id = ?", [status, id]
     )
+
+    if (existingOrders.length > 0) {
+      await createNotification({
+        audience: "customer",
+        customerId: existingOrders[0].customer_id,
+        type: "status",
+        title: statusNotificationTitle(existingOrders[0].order_name, status),
+        linkTab: "progress",
+        linkId: Number(id)
+      });
+    }
 
     res.json({ 
       message: "Status updated successfully", 
@@ -215,6 +608,45 @@ router.put("/updateorders/:id/status", check, managerOnly, async (req, res) => {
   }
 });
 
+// upload garment photo for an order
+router.post("/orders/:orderId/photo", check, managerOnly, (req, res) => {
+  upload.single("photo")(req, res, async (uploadError) => {
+    if (uploadError) {
+      const message = uploadError.code === "LIMIT_FILE_SIZE"
+        ? "Image must be 5 MB or smaller"
+        : uploadError.message;
+      return res.status(400).json({ message });
+    }
+
+    try {
+      if (!req.file) {
+        return res.status(400).json({ message: "No file uploaded" });
+      }
+
+      const { orderId } = req.params;
+      const [rows] = await pool.query("SELECT photo_path FROM orders WHERE id = ?", [orderId]);
+
+      if (rows.length === 0) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(404).json({ message: "Order not found" });
+      }
+
+      const photoPath = `/uploads/${req.file.filename}`;
+      await pool.query("UPDATE orders SET photo_path = ? WHERE id = ?", [photoPath, orderId]);
+
+      const oldPhoto = rows[0].photo_path;
+      if (oldPhoto && oldPhoto.startsWith("/uploads/")) {
+        fs.unlink(path.join(uploadsDir, path.basename(oldPhoto)), () => {});
+      }
+
+      res.json({ message: "Photo uploaded", photo_path: photoPath });
+    } catch (error) {
+      console.error("Upload error", error);
+      res.status(500).json({ message: "Failed to upload photo" });
+    }
+  });
+});
+
 // view orders (For Manager view)
 router.get("/viewallorders", check, managerOnly, async (req, res) => {
   try {
@@ -225,13 +657,17 @@ router.get("/viewallorders", check, managerOnly, async (req, res) => {
         o.order_type,
         o.fabric_type,
         o.status,
+        o.photo_path,
         o.created_at,
         c.id AS customer_id,
         c.full_name,
         c.email,
         c.phone_number,
         c.sets,
-        c.remarks
+        c.remarks,
+        (SELECT ch.message FROM chats ch WHERE ch.customer_id = c.id ORDER BY ch.created_at DESC, ch.id DESC LIMIT 1) AS last_message,
+        (SELECT ch.sender FROM chats ch WHERE ch.customer_id = c.id ORDER BY ch.created_at DESC, ch.id DESC LIMIT 1) AS last_message_sender,
+        (SELECT ch.created_at FROM chats ch WHERE ch.customer_id = c.id ORDER BY ch.created_at DESC, ch.id DESC LIMIT 1) AS last_message_at
       FROM orders o
       JOIN customers c ON o.customer_id = c.id
     `);
@@ -245,15 +681,21 @@ router.get("/viewallorders", check, managerOnly, async (req, res) => {
 
 // add customers
 router.post("/addcustomers", check, managerOnly, async (req, res) => {
+  const { customer, orders } = req.body;
+
+  const customerEmail = normalizeEmail(customer?.email);
+
+  if (!isValidEmail(customerEmail)) {
+    return res.status(400).json({ message: "Please enter a valid email address." });
+  }
+
   const connection = await pool.getConnection();
 
   try {
-    const { customer, orders } = req.body;
-
     await connection.beginTransaction();
 
     const [result] = await connection.query(
-      'insert into customers (full_name, email, phone_number, sets, remarks) values (?, ?, ?, ?, ?)', [customer.name, customer.email, customer.phone, customer.set, customer.remarks]
+      'insert into customers (full_name, email, phone_number, sets, remarks) values (?, ?, ?, ?, ?)', [customer.name, customerEmail, customer.phone, customer.set, customer.remarks]
     );
 
     const customerId = result.insertId;
@@ -316,6 +758,14 @@ router.post("/addcustomers", check, managerOnly, async (req, res) => {
     }
 
     await connection.commit();
+
+    await createNotification({
+      audience: "manager",
+      type: "customer",
+      title: `${customer.name} was added as a new customer`,
+      linkTab: "customer"
+    });
+
     res.status(201).json({ message: "success" });
 
   } catch (error) {
@@ -390,6 +840,15 @@ router.post("/manager/send", check, managerOnly, async (req, res) => {
       'insert into chats (customer_id, sender, message) values (?, ?, ?)', [customerId, manager, message]
     );
 
+    await createNotification({
+      audience: "customer",
+      customerId: Number(customerId),
+      type: "message",
+      title: "Thread Shop sent you a message",
+      linkTab: "chat",
+      linkId: Number(customerId)
+    });
+
     res.json({
       message: "sent",
       id: rows.insertId
@@ -411,6 +870,19 @@ router.post("/customer/send", check, async (req, res) => {
     const [rows] = await pool.query(
       'insert into chats (customer_id, sender, message) values (?, ?, ?)', [myId,customer, message]
     );
+
+    const [customerRows] = await pool.query(
+      "SELECT full_name FROM customers WHERE id = ?", [myId]
+    );
+    const customerName = customerRows.length > 0 ? customerRows[0].full_name : "A customer";
+
+    await createNotification({
+      audience: "manager",
+      type: "message",
+      title: `${customerName} sent you a message`,
+      linkTab: "chat",
+      linkId: myId
+    });
 
     res.json({
       message: "sent",
@@ -455,8 +927,20 @@ router.get("/customer/loadchats", check, async (req, res) => {
 });
 
 // for customer chats
-router.get("/current-user", check, (req, res) => {
-  res.json({ id: req.user.customerId  });
+router.get("/current-user", check, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      "SELECT email FROM users WHERE id = ?", [req.user.userId]
+    );
+
+    res.json({
+      id: req.user.customerId,
+      email: rows[0]?.email || null
+    });
+  } catch (error) {
+    console.error("Retrieve error", error);
+    res.status(500).json({ error: "failed" });
+  }
 });
 
 // for changing password
@@ -480,6 +964,281 @@ router.put("/changepass", check, async (req, res) => {
   } catch (error) {
     console.error("Insert error", error);
     res.status(500).json({ error: error.message });
+  }
+});
+
+// ===== Community posts =====
+router.get("/posts", check, async (req, res) => {
+  try {
+    await publishDuePosts();
+
+    if (req.user.role === "manager") {
+      const [rows] = await pool.query("SELECT * FROM posts ORDER BY created_at DESC");
+      return res.json(rows.map(post => formatPostForResponse(post)));
+    }
+
+    const customerId = req.user.customerId || 0;
+    const [rows] = await pool.query(
+      `SELECT p.*, EXISTS(
+         SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.customer_id = ?
+       ) AS liked
+       FROM posts p
+       WHERE p.status = 'published'
+       ORDER BY p.pinned DESC, p.published_at DESC`,
+      [customerId]
+    );
+
+    res.json(rows.map(post => formatPostForResponse(post, post.liked)));
+  } catch (error) {
+    console.error("Retrieve posts error", error);
+    res.status(500).json({ message: "Failed to load posts" });
+  }
+});
+
+router.post("/posts", check, managerOnly, async (req, res) => {
+  try {
+    const { post_type, title, message, status, pinned, notify_customers, scheduled_at } = req.body;
+
+    const cleanTitle = String(title || "").trim();
+    const cleanMessage = String(message || "").trim();
+    const cleanType = POST_TYPES.includes(post_type) ? post_type : "announcement";
+    const cleanStatus = ["draft", "scheduled", "published"].includes(status) ? status : "draft";
+    const scheduledAt = toMysqlDateTime(scheduled_at);
+
+    if (!cleanTitle) return res.status(400).json({ message: "Title is required" });
+    if (!cleanMessage) return res.status(400).json({ message: "Message is required" });
+    if (cleanStatus === "scheduled" && !scheduledAt) {
+      return res.status(400).json({ message: "Please choose a date and time to schedule this post" });
+    }
+
+    const publishedAt = cleanStatus === "published" ? new Date() : null;
+
+    const [result] = await pool.query(
+      `INSERT INTO posts (post_type, title, message, status, pinned, notify_customers, scheduled_at, published_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        cleanType,
+        cleanTitle,
+        cleanMessage,
+        cleanStatus,
+        pinned ? 1 : 0,
+        notify_customers ? 1 : 0,
+        cleanStatus === "scheduled" ? scheduledAt : null,
+        publishedAt
+      ]
+    );
+
+    const [rows] = await pool.query("SELECT * FROM posts WHERE id = ?", [result.insertId]);
+    const created = rows[0];
+
+    if (cleanStatus === "published") {
+      await notifyCustomersAboutPost(created);
+    }
+
+    res.status(201).json({ message: "success", post: formatPostForResponse(created) });
+  } catch (error) {
+    console.error("Create post error", error);
+    res.status(500).json({ message: "Failed to save post" });
+  }
+});
+
+router.put("/posts/:id", check, managerOnly, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { post_type, title, message, status, pinned, notify_customers, scheduled_at } = req.body;
+
+    const [existingRows] = await pool.query("SELECT * FROM posts WHERE id = ?", [id]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ message: "Post not found" });
+    }
+    const existing = existingRows[0];
+
+    const cleanTitle = String(title || "").trim();
+    const cleanMessage = String(message || "").trim();
+    const cleanType = POST_TYPES.includes(post_type) ? post_type : existing.post_type;
+    const cleanStatus = ["draft", "scheduled", "published"].includes(status) ? status : existing.status;
+    const scheduledAt = toMysqlDateTime(scheduled_at);
+
+    if (!cleanTitle) return res.status(400).json({ message: "Title is required" });
+    if (!cleanMessage) return res.status(400).json({ message: "Message is required" });
+    if (cleanStatus === "scheduled" && !scheduledAt) {
+      return res.status(400).json({ message: "Please choose a date and time to schedule this post" });
+    }
+
+    const becamePublished = cleanStatus === "published" && existing.status !== "published";
+    const publishedAt = becamePublished ? new Date() : existing.published_at;
+
+    await pool.query(
+      `UPDATE posts SET post_type = ?, title = ?, message = ?, status = ?, pinned = ?, notify_customers = ?,
+         scheduled_at = ?, published_at = ? WHERE id = ?`,
+      [
+        cleanType,
+        cleanTitle,
+        cleanMessage,
+        cleanStatus,
+        pinned ? 1 : 0,
+        notify_customers ? 1 : 0,
+        cleanStatus === "scheduled" ? scheduledAt : null,
+        publishedAt,
+        id
+      ]
+    );
+
+    const [rows] = await pool.query("SELECT * FROM posts WHERE id = ?", [id]);
+    const updated = rows[0];
+
+    if (becamePublished) {
+      await notifyCustomersAboutPost(updated);
+    }
+
+    res.json({ message: "success", post: formatPostForResponse(updated) });
+  } catch (error) {
+    console.error("Update post error", error);
+    res.status(500).json({ message: "Failed to update post" });
+  }
+});
+
+router.delete("/posts/:id", check, managerOnly, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query("SELECT photo_path FROM posts WHERE id = ?", [id]);
+
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "Post not found" });
+    }
+
+    await pool.query("DELETE FROM posts WHERE id = ?", [id]);
+
+    const photoPath = rows[0].photo_path;
+    if (photoPath && photoPath.startsWith("/uploads/")) {
+      fs.unlink(path.join(uploadsDir, path.basename(photoPath)), () => {});
+    }
+
+    res.json({ message: "deleted" });
+  } catch (error) {
+    console.error("Delete post error", error);
+    res.status(500).json({ message: "Failed to delete post" });
+  }
+});
+
+router.post("/posts/:postId/photo", check, managerOnly, (req, res) => {
+  upload.single("photo")(req, res, async (uploadError) => {
+    if (uploadError) {
+      const message = uploadError.code === "LIMIT_FILE_SIZE"
+        ? "Image must be 5 MB or smaller"
+        : uploadError.message;
+      return res.status(400).json({ message });
+    }
+
+    try {
+      if (!req.file) {
+        return res.status(400).json({ message: "No file uploaded" });
+      }
+
+      const { postId } = req.params;
+      const [rows] = await pool.query("SELECT photo_path FROM posts WHERE id = ?", [postId]);
+
+      if (rows.length === 0) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(404).json({ message: "Post not found" });
+      }
+
+      const photoPath = `/uploads/${req.file.filename}`;
+      await pool.query("UPDATE posts SET photo_path = ? WHERE id = ?", [photoPath, postId]);
+
+      const oldPhoto = rows[0].photo_path;
+      if (oldPhoto && oldPhoto.startsWith("/uploads/")) {
+        fs.unlink(path.join(uploadsDir, path.basename(oldPhoto)), () => {});
+      }
+
+      res.json({ message: "Photo uploaded", photo_path: photoPath });
+    } catch (error) {
+      console.error("Post photo upload error", error);
+      res.status(500).json({ message: "Failed to upload photo" });
+    }
+  });
+});
+
+router.post("/posts/:id/like", check, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const customerId = req.user.customerId;
+
+    if (!customerId) {
+      return res.status(403).json({ message: "Only customers can like posts" });
+    }
+
+    const [existing] = await pool.query(
+      "SELECT id FROM post_likes WHERE post_id = ? AND customer_id = ?", [id, customerId]
+    );
+
+    let liked;
+
+    if (existing.length > 0) {
+      await pool.query("DELETE FROM post_likes WHERE id = ?", [existing[0].id]);
+      await pool.query("UPDATE posts SET likes = GREATEST(likes - 1, 0) WHERE id = ?", [id]);
+      liked = false;
+    } else {
+      await pool.query("INSERT INTO post_likes (post_id, customer_id) VALUES (?, ?)", [id, customerId]);
+      await pool.query("UPDATE posts SET likes = likes + 1 WHERE id = ?", [id]);
+      liked = true;
+    }
+
+    const [rows] = await pool.query("SELECT likes FROM posts WHERE id = ?", [id]);
+    res.json({ liked, likes: rows[0] ? rows[0].likes : 0 });
+  } catch (error) {
+    console.error("Like post error", error);
+    res.status(500).json({ message: "Failed to update like" });
+  }
+});
+
+// ===== Notifications =====
+function notificationScope(user) {
+  if (user.role === "manager") {
+    return { where: "audience = 'manager'", params: [] };
+  }
+  return { where: "audience = 'customer' AND customer_id = ?", params: [user.customerId || 0] };
+}
+
+router.get("/notifications", check, async (req, res) => {
+  try {
+    await publishDuePosts();
+
+    const scope = notificationScope(req.user);
+    const [rows] = await pool.query(
+      `SELECT * FROM notifications WHERE ${scope.where} ORDER BY created_at DESC LIMIT 50`,
+      scope.params
+    );
+
+    res.json(rows);
+  } catch (error) {
+    console.error("Retrieve notifications error", error);
+    res.status(500).json({ message: "Failed to load notifications" });
+  }
+});
+
+router.put("/notifications/read-all", check, async (req, res) => {
+  try {
+    const scope = notificationScope(req.user);
+    await pool.query(`UPDATE notifications SET is_read = 1 WHERE ${scope.where}`, scope.params);
+    res.json({ message: "success" });
+  } catch (error) {
+    console.error("Read all notifications error", error);
+    res.status(500).json({ message: "Failed to update notifications" });
+  }
+});
+
+router.put("/notifications/:id/read", check, async (req, res) => {
+  try {
+    const scope = notificationScope(req.user);
+    await pool.query(
+      `UPDATE notifications SET is_read = 1 WHERE id = ? AND ${scope.where}`,
+      [req.params.id, ...scope.params]
+    );
+    res.json({ message: "success" });
+  } catch (error) {
+    console.error("Read notification error", error);
+    res.status(500).json({ message: "Failed to update notification" });
   }
 });
 
