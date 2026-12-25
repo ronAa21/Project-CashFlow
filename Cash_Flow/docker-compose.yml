@@ -1,41 +1,18 @@
 services:
-  db:
-    image: mysql:8.4
-    restart: unless-stopped
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
-      MYSQL_DATABASE: ${DB_NAME:-project_s}
-      MYSQL_USER: ${DOCKER_DB_USER:-cashflow}
-      MYSQL_PASSWORD: ${PASSWORD:?Set PASSWORD in .env}
-    volumes:
-      - mysql_data:/var/lib/mysql
-      # These run only when the mysql_data volume is empty (first startup)
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 20s
-
   app:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 3001
-      HOST: db
-      DB_PORT: 3306
-      DB_USER: ${DOCKER_DB_USER:-cashflow}
+      HOST: ${HOST:?Set HOST in .env}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USER: ${DB_USER:?Set DB_USER in .env}
       PASSWORD: ${PASSWORD:?Set PASSWORD in .env}
-      DB_NAME: ${DB_NAME:-project_s}
+      DB_NAME: ${DB_NAME:?Set DB_NAME in .env}
+      DB_SSL: ${DB_SSL:-false}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       APP_URL: ${APP_URL:-http://localhost:3001}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -50,5 +27,4 @@ services:
       - uploads:/app/uploads
 
 volumes:
-  mysql_data:
   uploads:

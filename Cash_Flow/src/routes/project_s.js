@@ -72,14 +72,14 @@ const POST_TYPES = ["announcement", "new_design", "promo", "tip"];
 
 async function createNotification({ audience, customerId = null, type, title, linkTab = null, linkId = null }) {
   await pool.query(
-    "INSERT INTO notifications (audience, customer_id, type, title, link_tab, link_id) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO notifications (audience, customer_id, type, title, link_tab, link_id) VALUES ($1, $2, $3, $4, $5, $6)",
     [audience, customerId, type, title, linkTab, linkId]
   );
 }
 
 async function notifyCustomersAboutPost(post) {
   if (!post.notify_customers) return;
-  const [customers] = await pool.query("SELECT id FROM customers");
+  const { rows: customers } = await pool.query("SELECT id FROM customers");
   for (const customer of customers) {
     await createNotification({
       audience: "customer",
@@ -94,13 +94,13 @@ async function notifyCustomersAboutPost(post) {
 
 // Publishes any scheduled posts whose time has come and notifies manager / customers
 async function publishDuePosts() {
-  const [duePosts] = await pool.query(
-    "SELECT * FROM posts WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW()"
+  const { rows: duePosts } = await pool.query(
+    "SELECT * FROM posts WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= LOCALTIMESTAMP"
   );
 
   for (const post of duePosts) {
     await pool.query(
-      "UPDATE posts SET status = 'published', published_at = NOW() WHERE id = ?",
+      "UPDATE posts SET status = 'published', published_at = LOCALTIMESTAMP, updated_at = LOCALTIMESTAMP WHERE id = $1",
       [post.id]
     );
 
@@ -120,7 +120,7 @@ function formatPostForResponse(post, liked = false) {
   return { ...post, liked: Boolean(liked) };
 }
 
-function toMysqlDateTime(value) {
+function toDbDateTime(value) {
   if (!value) return null;
   const normalized = String(value).replace("T", " ").trim();
   if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(normalized)) return `${normalized}:00`;
@@ -172,22 +172,24 @@ let passwordResetTableReady = null;
 
 function ensurePasswordResetTable() {
   if (!passwordResetTableReady) {
-    passwordResetTableReady = pool.query(`
-      CREATE TABLE IF NOT EXISTS password_resets (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id INT NOT NULL,
-        email VARCHAR(255) NOT NULL,
-        token_hash CHAR(64) NOT NULL,
-        expires_at DATETIME NOT NULL,
-        used_at DATETIME NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_password_resets_token (token_hash),
-        INDEX idx_password_resets_user (user_id),
-        CONSTRAINT fk_password_resets_user
-          FOREIGN KEY (user_id) REFERENCES users (id)
-          ON DELETE CASCADE
-      ) ENGINE = InnoDB
-    `).catch((error) => {
+    passwordResetTableReady = (async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS password_resets (
+          id SERIAL PRIMARY KEY,
+          user_id INT NOT NULL,
+          email VARCHAR(255) NOT NULL,
+          token_hash CHAR(64) NOT NULL,
+          expires_at TIMESTAMP NOT NULL,
+          used_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT fk_password_resets_user
+            FOREIGN KEY (user_id) REFERENCES users (id)
+            ON DELETE CASCADE
+        )
+      `);
+      await pool.query("CREATE INDEX IF NOT EXISTS idx_password_resets_token ON password_resets (token_hash)");
+      await pool.query("CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (user_id)");
+    })().catch((error) => {
       passwordResetTableReady = null;
       throw error;
     });
@@ -198,12 +200,12 @@ function ensurePasswordResetTable() {
 async function findResetRecord(token) {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
 
-  const [rows] = await pool.query(
+  const { rows } = await pool.query(
     `SELECT pr.id, pr.user_id, pr.email,
             (pr.used_at IS NOT NULL) AS used,
-            (pr.expires_at <= NOW()) AS expired
+            (pr.expires_at <= LOCALTIMESTAMP) AS expired
      FROM password_resets pr
-     WHERE pr.token_hash = ?
+     WHERE pr.token_hash = $1
      ORDER BY pr.id DESC
      LIMIT 1`,
     [hashResetToken(token)]
@@ -238,8 +240,8 @@ router.post("/signup", async (req, res) => {
     }
 
     // check if email exits
-    const [customers] = await pool.query(
-      'select * from customers where email = ?', [email]
+    const { rows: customers } = await pool.query(
+      'SELECT * FROM customers WHERE email = $1', [email]
     );
 
     if(customers.length === 0) {
@@ -250,8 +252,8 @@ router.post("/signup", async (req, res) => {
 
     const customerId = customers[0].id;
 
-    const [users] = await pool.query(
-      "select id from users where email = ?", [email]
+    const { rows: users } = await pool.query(
+      "SELECT id FROM users WHERE email = $1", [email]
     );
 
     if(users.length > 0) {
@@ -263,7 +265,7 @@ router.post("/signup", async (req, res) => {
     const hashed = await bcrypt.hash(password, 10);
 
     await pool.query(
-      'insert into users (email, password_hash, customer_id) values (?, ?, ?)', [email, hashed, customerId]
+      'INSERT INTO users (email, password_hash, customer_id) VALUES ($1, $2, $3)', [email, hashed, customerId]
     );
 
     res.status(201).json({
@@ -286,8 +288,8 @@ router.post("/login", async (req, res) => {
     return res.status(400).json({ message: "Please enter a valid email address." });
   }
 
-  const [rows] = await pool.query(
-    "select id, password_hash, role, customer_id from users where email = ?", [email]
+  const { rows } = await pool.query(
+    "SELECT id, password_hash, role, customer_id FROM users WHERE email = $1", [email]
   );
 
   if (rows.length === 0) {
@@ -329,8 +331,8 @@ router.post("/forgot-password", async (req, res) => {
       return res.status(400).json({ message: "Please enter a valid email address." });
     }
 
-    const [users] = await pool.query(
-      "SELECT id, email FROM users WHERE email = ?",
+    const { rows: users } = await pool.query(
+      "SELECT id, email FROM users WHERE email = $1",
       [email]
     );
 
@@ -343,8 +345,8 @@ router.post("/forgot-password", async (req, res) => {
     await ensurePasswordResetTable();
 
     // Throttle repeated requests for the same account
-    const [recent] = await pool.query(
-      "SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS elapsed FROM password_resets WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+    const { rows: recent } = await pool.query(
+      "SELECT EXTRACT(EPOCH FROM (LOCALTIMESTAMP - created_at)) AS elapsed FROM password_resets WHERE user_id = $1 ORDER BY id DESC LIMIT 1",
       [user.id]
     );
 
@@ -361,12 +363,12 @@ router.post("/forgot-password", async (req, res) => {
 
     // Only the most recent link stays valid
     await pool.query(
-      "UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL",
+      "UPDATE password_resets SET used_at = LOCALTIMESTAMP WHERE user_id = $1 AND used_at IS NULL",
       [user.id]
     );
 
     await pool.query(
-      "INSERT INTO password_resets (user_id, email, token_hash, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))",
+      "INSERT INTO password_resets (user_id, email, token_hash, expires_at) VALUES ($1, $2, $3, LOCALTIMESTAMP + ($4::int * INTERVAL '1 minute'))",
       [user.id, email, tokenHash, RESET_TOKEN_TTL_MINUTES]
     );
 
@@ -463,8 +465,8 @@ router.post("/reset-password", async (req, res) => {
       return res.status(400).json({ message: "This reset link has expired. Please request a new one." });
     }
 
-    const [users] = await pool.query(
-      "SELECT password_hash FROM users WHERE id = ?",
+    const { rows: users } = await pool.query(
+      "SELECT password_hash FROM users WHERE id = $1",
       [record.user_id]
     );
 
@@ -479,13 +481,13 @@ router.post("/reset-password", async (req, res) => {
     const hashed = await bcrypt.hash(password, 10);
 
     await pool.query(
-      "UPDATE users SET password_hash = ? WHERE id = ?",
+      "UPDATE users SET password_hash = $1 WHERE id = $2",
       [hashed, record.user_id]
     );
 
     // Invalidate this link and any other outstanding links for the account
     await pool.query(
-      "UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL",
+      "UPDATE password_resets SET used_at = LOCALTIMESTAMP WHERE user_id = $1 AND used_at IS NULL",
       [record.user_id]
     );
 
@@ -501,7 +503,7 @@ router.get("/vieworders", check, async (req, res) => {
   try {
     const customerId = req.user.customerId;
 
-    const [rows] = await pool.query(`
+    const { rows } = await pool.query(`
       SELECT 
         o.id AS order_id,
         o.order_name,
@@ -516,7 +518,7 @@ router.get("/vieworders", check, async (req, res) => {
         c.remarks
       FROM orders o
       JOIN customers c ON o.customer_id = c.id
-      WHERE o.customer_id = ?
+      WHERE o.customer_id = $1
     `, [customerId]);
 
     res.json(rows)
@@ -530,8 +532,8 @@ router.get("/vieworders", check, async (req, res) => {
 router.get("/orders/:orderId/measurements", check, async (req, res) => {
   const { orderId } = req.params;
 
-  const [order] = await pool.query(
-    "select order_name from orders where id = ?", [orderId]
+  const { rows: order } = await pool.query(
+    "SELECT order_name FROM orders WHERE id = $1", [orderId]
   )
 
   if(!order.length) {
@@ -547,23 +549,29 @@ router.get("/orders/:orderId/measurements", check, async (req, res) => {
   let measurements;
 
   switch(normalizedOrderName) {
-    case "short_sleeve":
-      [measurements] = await pool.query(
-        'select * from short_sleeve_measurements where order_id = ?', [orderId]
+    case "short_sleeve": {
+      const { rows } = await pool.query(
+        'SELECT * FROM short_sleeve_measurements WHERE order_id = $1', [orderId]
       );
+      measurements = rows;
       break;
+    }
 
-    case "long_sleeve":
-      [measurements] = await pool.query(
-        'select * from long_sleeve_measurements where order_id = ?', [orderId]
+    case "long_sleeve": {
+      const { rows } = await pool.query(
+        'SELECT * FROM long_sleeve_measurements WHERE order_id = $1', [orderId]
       );
+      measurements = rows;
       break;
+    }
 
-    case "pants":
-      [measurements] = await pool.query(
-        'select * from pants_measurements where order_id = ?', [orderId]
+    case "pants": {
+      const { rows } = await pool.query(
+        'SELECT * FROM pants_measurements WHERE order_id = $1', [orderId]
       );
+      measurements = rows;
       break;
+    }
 
     default:
       return res.status(400).json({ error: "Invalid order type" });
@@ -578,13 +586,13 @@ router.put("/updateorders/:id/status", check, managerOnly, async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
-    const [existingOrders] = await pool.query(
-      "SELECT order_name, customer_id FROM orders WHERE id = ?", [id]
+    const { rows: existingOrders } = await pool.query(
+      "SELECT order_name, customer_id FROM orders WHERE id = $1", [id]
     );
 
-    const [order] = await pool.query(
-      "UPDATE orders SET status = ? WHERE id = ?", [status, id]
-    )
+    await pool.query(
+      "UPDATE orders SET status = $1 WHERE id = $2", [status, id]
+    );
 
     if (existingOrders.length > 0) {
       await createNotification({
@@ -624,7 +632,7 @@ router.post("/orders/:orderId/photo", check, managerOnly, (req, res) => {
       }
 
       const { orderId } = req.params;
-      const [rows] = await pool.query("SELECT photo_path FROM orders WHERE id = ?", [orderId]);
+      const { rows } = await pool.query("SELECT photo_path FROM orders WHERE id = $1", [orderId]);
 
       if (rows.length === 0) {
         fs.unlink(req.file.path, () => {});
@@ -632,7 +640,7 @@ router.post("/orders/:orderId/photo", check, managerOnly, (req, res) => {
       }
 
       const photoPath = `/uploads/${req.file.filename}`;
-      await pool.query("UPDATE orders SET photo_path = ? WHERE id = ?", [photoPath, orderId]);
+      await pool.query("UPDATE orders SET photo_path = $1 WHERE id = $2", [photoPath, orderId]);
 
       const oldPhoto = rows[0].photo_path;
       if (oldPhoto && oldPhoto.startsWith("/uploads/")) {
@@ -650,7 +658,7 @@ router.post("/orders/:orderId/photo", check, managerOnly, (req, res) => {
 // view orders (For Manager view)
 router.get("/viewallorders", check, managerOnly, async (req, res) => {
   try {
-    const [rows] = await pool.query(`
+    const { rows } = await pool.query(`
       SELECT 
         o.id AS order_id,
         o.order_name,
@@ -689,27 +697,30 @@ router.post("/addcustomers", check, managerOnly, async (req, res) => {
     return res.status(400).json({ message: "Please enter a valid email address." });
   }
 
-  const connection = await pool.getConnection();
+  const client = await pool.connect();
 
   try {
-    await connection.beginTransaction();
+    await client.query("BEGIN");
 
-    const [result] = await connection.query(
-      'insert into customers (full_name, email, phone_number, sets, remarks) values (?, ?, ?, ?, ?)', [customer.name, customerEmail, customer.phone, customer.set, customer.remarks]
+    const customerResult = await client.query(
+      'INSERT INTO customers (full_name, email, phone_number, sets, remarks) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [customer.name, customerEmail, customer.phone, customer.set, customer.remarks]
     );
 
-    const customerId = result.insertId;
+    const customerId = customerResult.rows[0].id;
 
-      for(const order of orders) {
-        const [orderResult] = await connection.query(
-          'insert into orders (customer_id, order_name, order_type, fabric_type) values (?, ?, ?, ?)', [customerId, order.name, order.type, order.fabric]
-        );
+    for (const order of orders) {
+      const orderResult = await client.query(
+        'INSERT INTO orders (customer_id, order_name, order_type, fabric_type) VALUES ($1, $2, $3, $4) RETURNING id',
+        [customerId, order.name, order.type, order.fabric]
+      );
 
-      const orderId = orderResult.insertId;
+      const orderId = orderResult.rows[0].id;
 
-      if(order.name === "short_sleeve") {
-        await connection.query(
-          'insert into short_sleeve_measurements (order_id, shoulder, sleeve_length, sleeve_opening, arm_hole, length, bust, waist_line, hips, collar) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+      if (order.name === "short_sleeve") {
+        await client.query(
+          'INSERT INTO short_sleeve_measurements (order_id, shoulder, sleeve_length, sleeve_opening, arm_hole, length, bust, waist_line, hips, collar) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+          [
             orderId,
             order.measurement.shoulder,
             order.measurement.sleeveLength,
@@ -724,9 +735,10 @@ router.post("/addcustomers", check, managerOnly, async (req, res) => {
         );
       }
 
-      if(order.name === "long_sleeve") {
-        await connection.query(
-          'insert into long_sleeve_measurements (order_id, shoulder, sleeve_length, cuff, arm_hole, length, bust, waist_line, hips, collar) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+      if (order.name === "long_sleeve") {
+        await client.query(
+          'INSERT INTO long_sleeve_measurements (order_id, shoulder, sleeve_length, cuff, arm_hole, length, bust, waist_line, hips, collar) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+          [
             orderId,
             order.measurement.shoulder,
             order.measurement.sleeveLength,
@@ -741,9 +753,10 @@ router.post("/addcustomers", check, managerOnly, async (req, res) => {
         );
       }
 
-      if(order.name === "pants") {
-        await connection.query(
-          'insert into pants_measurements (order_id, crotch, length, waist_line, hips, thigh, knee, bottom) values (?, ?, ?, ?, ?, ?, ?, ?)', [
+      if (order.name === "pants") {
+        await client.query(
+          'INSERT INTO pants_measurements (order_id, crotch, length, waist_line, hips, thigh, knee, bottom) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+          [
             orderId,
             order.measurement.crotch,
             order.measurement.ptslength,
@@ -753,11 +766,11 @@ router.post("/addcustomers", check, managerOnly, async (req, res) => {
             order.measurement.knee,
             order.measurement.bottom
           ]
-        )
+        );
       }
     }
 
-    await connection.commit();
+    await client.query("COMMIT");
 
     await createNotification({
       audience: "manager",
@@ -769,12 +782,14 @@ router.post("/addcustomers", check, managerOnly, async (req, res) => {
     res.status(201).json({ message: "success" });
 
   } catch (error) {
-    await connection.rollback();
+    await client.query("ROLLBACK");
     console.error("Insert error", error);
-    res.status(500).json({   error: error.message,
-  sql: error.sqlMessage });
+    res.status(500).json({
+      error: error.message,
+      detail: error.detail
+    });
   } finally {
-    connection.release();
+    client.release();
   }
   
 });
@@ -784,13 +799,14 @@ router.post("/savecashflow", check, managerOnly, async (req, res) => {
   try {
     const { initial, date, description, input, output } = req.body;
 
-    const [rows] = await pool.query(
-      'insert into cashflow_ledger (initial_val, entry_date, description, amount_in, amount_out) values (?, ?, ?, ?, ?)', [initial, date, description, input, output]
+    const { rows } = await pool.query(
+      'INSERT INTO cashflow_ledger (initial_val, entry_date, description, amount_in, amount_out) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [initial, date, description, input, output]
     );
 
     res.json({
       message: "success",
-      id: rows.insertId
+      id: rows[0].id
     });
 
   } catch (error) {
@@ -802,8 +818,8 @@ router.post("/savecashflow", check, managerOnly, async (req, res) => {
 // get the cashflow data
 router.get("/viewcashflow", check, managerOnly, async (req, res) => {
   try {
-    const [rows] = await pool.query(
-      "select * from cashflow_ledger"
+    const { rows } = await pool.query(
+      "SELECT * FROM cashflow_ledger"
     );
 
     res.json(rows);
@@ -816,8 +832,8 @@ router.get("/viewcashflow", check, managerOnly, async (req, res) => {
 // for clearing cashflow data
 router.delete("/clear/cashflow", check, managerOnly, async (req, res) => {
   try {
-    const [rows] = await pool.query(
-      "truncate table cashflow_ledger"
+    await pool.query(
+      "TRUNCATE TABLE cashflow_ledger RESTART IDENTITY"
     );
 
     res.json({
@@ -836,8 +852,8 @@ router.post("/manager/send", check, managerOnly, async (req, res) => {
     const { customerId, message } = req.body;
     const manager = "manager";
 
-    const [rows] = await pool.query(
-      'insert into chats (customer_id, sender, message) values (?, ?, ?)', [customerId, manager, message]
+    const { rows } = await pool.query(
+      'INSERT INTO chats (customer_id, sender, message) VALUES ($1, $2, $3) RETURNING id', [customerId, manager, message]
     );
 
     await createNotification({
@@ -851,7 +867,7 @@ router.post("/manager/send", check, managerOnly, async (req, res) => {
 
     res.json({
       message: "sent",
-      id: rows.insertId
+      id: rows[0].id
     });
 
   } catch (error) {
@@ -867,12 +883,12 @@ router.post("/customer/send", check, async (req, res) => {
     const myId = req.user.customerId;
     const customer = "customer";
 
-    const [rows] = await pool.query(
-      'insert into chats (customer_id, sender, message) values (?, ?, ?)', [myId,customer, message]
+    const { rows } = await pool.query(
+      'INSERT INTO chats (customer_id, sender, message) VALUES ($1, $2, $3) RETURNING id', [myId, customer, message]
     );
 
-    const [customerRows] = await pool.query(
-      "SELECT full_name FROM customers WHERE id = ?", [myId]
+    const { rows: customerRows } = await pool.query(
+      "SELECT full_name FROM customers WHERE id = $1", [myId]
     );
     const customerName = customerRows.length > 0 ? customerRows[0].full_name : "A customer";
 
@@ -886,7 +902,7 @@ router.post("/customer/send", check, async (req, res) => {
 
     res.json({
       message: "sent",
-      id: rows.insertId
+      id: rows[0].id
     });
   } catch (error) {
     console.error("Not sent: ", error);
@@ -899,8 +915,8 @@ router.get("/loadchats/:id", check, async (req, res) => {
   try {
     const id = req.params.id;
 
-    const [rows] = await pool.query(
-      "SELECT * FROM chats WHERE customer_id = ? ORDER BY created_at ASC", [id]
+    const { rows } = await pool.query(
+      "SELECT * FROM chats WHERE customer_id = $1 ORDER BY created_at ASC", [id]
     );
 
     res.json(rows)
@@ -915,8 +931,8 @@ router.get("/customer/loadchats", check, async (req, res) => {
   try {
     const customerId = req.user.customerId;
 
-    const [rows] = await pool.query(
-      "SELECT * FROM chats WHERE customer_id = ? ORDER BY created_at ASC", [customerId]
+    const { rows } = await pool.query(
+      "SELECT * FROM chats WHERE customer_id = $1 ORDER BY created_at ASC", [customerId]
     );
 
     res.json(rows);
@@ -929,8 +945,8 @@ router.get("/customer/loadchats", check, async (req, res) => {
 // for customer chats
 router.get("/current-user", check, async (req, res) => {
   try {
-    const [rows] = await pool.query(
-      "SELECT email FROM users WHERE id = ?", [req.user.userId]
+    const { rows } = await pool.query(
+      "SELECT email FROM users WHERE id = $1", [req.user.userId]
     );
 
     res.json({
@@ -951,13 +967,12 @@ router.put("/changepass", check, async (req, res) => {
 
     const hashed = await bcrypt.hash(changePass, 10);
 
-    const [rows] = await pool.query(
-      "update users set password_hash = ? where customer_id = ?", [hashed, customerId]
+    await pool.query(
+      "UPDATE users SET password_hash = $1 WHERE customer_id = $2", [hashed, customerId]
     );
 
     res.json({
-      message: "Password changed successfully",
-      id: rows.insertId
+      message: "Password changed successfully"
     });
 
     console.log("Password changed successfully");
@@ -973,14 +988,14 @@ router.get("/posts", check, async (req, res) => {
     await publishDuePosts();
 
     if (req.user.role === "manager") {
-      const [rows] = await pool.query("SELECT * FROM posts ORDER BY created_at DESC");
+      const { rows } = await pool.query("SELECT * FROM posts ORDER BY created_at DESC");
       return res.json(rows.map(post => formatPostForResponse(post)));
     }
 
     const customerId = req.user.customerId || 0;
-    const [rows] = await pool.query(
+    const { rows } = await pool.query(
       `SELECT p.*, EXISTS(
-         SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.customer_id = ?
+         SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.customer_id = $1
        ) AS liked
        FROM posts p
        WHERE p.status = 'published'
@@ -1003,7 +1018,7 @@ router.post("/posts", check, managerOnly, async (req, res) => {
     const cleanMessage = String(message || "").trim();
     const cleanType = POST_TYPES.includes(post_type) ? post_type : "announcement";
     const cleanStatus = ["draft", "scheduled", "published"].includes(status) ? status : "draft";
-    const scheduledAt = toMysqlDateTime(scheduled_at);
+    const scheduledAt = toDbDateTime(scheduled_at);
 
     if (!cleanTitle) return res.status(400).json({ message: "Title is required" });
     if (!cleanMessage) return res.status(400).json({ message: "Message is required" });
@@ -1013,22 +1028,21 @@ router.post("/posts", check, managerOnly, async (req, res) => {
 
     const publishedAt = cleanStatus === "published" ? new Date() : null;
 
-    const [result] = await pool.query(
+    const { rows } = await pool.query(
       `INSERT INTO posts (post_type, title, message, status, pinned, notify_customers, scheduled_at, published_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
       [
         cleanType,
         cleanTitle,
         cleanMessage,
         cleanStatus,
-        pinned ? 1 : 0,
-        notify_customers ? 1 : 0,
+        Boolean(pinned),
+        Boolean(notify_customers),
         cleanStatus === "scheduled" ? scheduledAt : null,
         publishedAt
       ]
     );
-
-    const [rows] = await pool.query("SELECT * FROM posts WHERE id = ?", [result.insertId]);
     const created = rows[0];
 
     if (cleanStatus === "published") {
@@ -1047,7 +1061,7 @@ router.put("/posts/:id", check, managerOnly, async (req, res) => {
     const { id } = req.params;
     const { post_type, title, message, status, pinned, notify_customers, scheduled_at } = req.body;
 
-    const [existingRows] = await pool.query("SELECT * FROM posts WHERE id = ?", [id]);
+    const { rows: existingRows } = await pool.query("SELECT * FROM posts WHERE id = $1", [id]);
     if (existingRows.length === 0) {
       return res.status(404).json({ message: "Post not found" });
     }
@@ -1057,7 +1071,7 @@ router.put("/posts/:id", check, managerOnly, async (req, res) => {
     const cleanMessage = String(message || "").trim();
     const cleanType = POST_TYPES.includes(post_type) ? post_type : existing.post_type;
     const cleanStatus = ["draft", "scheduled", "published"].includes(status) ? status : existing.status;
-    const scheduledAt = toMysqlDateTime(scheduled_at);
+    const scheduledAt = toDbDateTime(scheduled_at);
 
     if (!cleanTitle) return res.status(400).json({ message: "Title is required" });
     if (!cleanMessage) return res.status(400).json({ message: "Message is required" });
@@ -1068,23 +1082,22 @@ router.put("/posts/:id", check, managerOnly, async (req, res) => {
     const becamePublished = cleanStatus === "published" && existing.status !== "published";
     const publishedAt = becamePublished ? new Date() : existing.published_at;
 
-    await pool.query(
-      `UPDATE posts SET post_type = ?, title = ?, message = ?, status = ?, pinned = ?, notify_customers = ?,
-         scheduled_at = ?, published_at = ? WHERE id = ?`,
+    const { rows } = await pool.query(
+      `UPDATE posts SET post_type = $1, title = $2, message = $3, status = $4, pinned = $5, notify_customers = $6,
+         scheduled_at = $7, published_at = $8, updated_at = LOCALTIMESTAMP WHERE id = $9
+       RETURNING *`,
       [
         cleanType,
         cleanTitle,
         cleanMessage,
         cleanStatus,
-        pinned ? 1 : 0,
-        notify_customers ? 1 : 0,
+        Boolean(pinned),
+        Boolean(notify_customers),
         cleanStatus === "scheduled" ? scheduledAt : null,
         publishedAt,
         id
       ]
     );
-
-    const [rows] = await pool.query("SELECT * FROM posts WHERE id = ?", [id]);
     const updated = rows[0];
 
     if (becamePublished) {
@@ -1101,13 +1114,13 @@ router.put("/posts/:id", check, managerOnly, async (req, res) => {
 router.delete("/posts/:id", check, managerOnly, async (req, res) => {
   try {
     const { id } = req.params;
-    const [rows] = await pool.query("SELECT photo_path FROM posts WHERE id = ?", [id]);
+    const { rows } = await pool.query("SELECT photo_path FROM posts WHERE id = $1", [id]);
 
     if (rows.length === 0) {
       return res.status(404).json({ message: "Post not found" });
     }
 
-    await pool.query("DELETE FROM posts WHERE id = ?", [id]);
+    await pool.query("DELETE FROM posts WHERE id = $1", [id]);
 
     const photoPath = rows[0].photo_path;
     if (photoPath && photoPath.startsWith("/uploads/")) {
@@ -1136,7 +1149,7 @@ router.post("/posts/:postId/photo", check, managerOnly, (req, res) => {
       }
 
       const { postId } = req.params;
-      const [rows] = await pool.query("SELECT photo_path FROM posts WHERE id = ?", [postId]);
+      const { rows } = await pool.query("SELECT photo_path FROM posts WHERE id = $1", [postId]);
 
       if (rows.length === 0) {
         fs.unlink(req.file.path, () => {});
@@ -1144,7 +1157,7 @@ router.post("/posts/:postId/photo", check, managerOnly, (req, res) => {
       }
 
       const photoPath = `/uploads/${req.file.filename}`;
-      await pool.query("UPDATE posts SET photo_path = ? WHERE id = ?", [photoPath, postId]);
+      await pool.query("UPDATE posts SET photo_path = $1 WHERE id = $2", [photoPath, postId]);
 
       const oldPhoto = rows[0].photo_path;
       if (oldPhoto && oldPhoto.startsWith("/uploads/")) {
@@ -1168,23 +1181,23 @@ router.post("/posts/:id/like", check, async (req, res) => {
       return res.status(403).json({ message: "Only customers can like posts" });
     }
 
-    const [existing] = await pool.query(
-      "SELECT id FROM post_likes WHERE post_id = ? AND customer_id = ?", [id, customerId]
+    const { rows: existing } = await pool.query(
+      "SELECT id FROM post_likes WHERE post_id = $1 AND customer_id = $2", [id, customerId]
     );
 
     let liked;
 
     if (existing.length > 0) {
-      await pool.query("DELETE FROM post_likes WHERE id = ?", [existing[0].id]);
-      await pool.query("UPDATE posts SET likes = GREATEST(likes - 1, 0) WHERE id = ?", [id]);
+      await pool.query("DELETE FROM post_likes WHERE id = $1", [existing[0].id]);
+      await pool.query("UPDATE posts SET likes = GREATEST(likes - 1, 0) WHERE id = $1", [id]);
       liked = false;
     } else {
-      await pool.query("INSERT INTO post_likes (post_id, customer_id) VALUES (?, ?)", [id, customerId]);
-      await pool.query("UPDATE posts SET likes = likes + 1 WHERE id = ?", [id]);
+      await pool.query("INSERT INTO post_likes (post_id, customer_id) VALUES ($1, $2)", [id, customerId]);
+      await pool.query("UPDATE posts SET likes = likes + 1 WHERE id = $1", [id]);
       liked = true;
     }
 
-    const [rows] = await pool.query("SELECT likes FROM posts WHERE id = ?", [id]);
+    const { rows } = await pool.query("SELECT likes FROM posts WHERE id = $1", [id]);
     res.json({ liked, likes: rows[0] ? rows[0].likes : 0 });
   } catch (error) {
     console.error("Like post error", error);
@@ -1193,11 +1206,11 @@ router.post("/posts/:id/like", check, async (req, res) => {
 });
 
 // ===== Notifications =====
-function notificationScope(user) {
+function notificationScope(user, startIndex = 1) {
   if (user.role === "manager") {
     return { where: "audience = 'manager'", params: [] };
   }
-  return { where: "audience = 'customer' AND customer_id = ?", params: [user.customerId || 0] };
+  return { where: `audience = 'customer' AND customer_id = $${startIndex}`, params: [user.customerId || 0] };
 }
 
 router.get("/notifications", check, async (req, res) => {
@@ -1205,7 +1218,7 @@ router.get("/notifications", check, async (req, res) => {
     await publishDuePosts();
 
     const scope = notificationScope(req.user);
-    const [rows] = await pool.query(
+    const { rows } = await pool.query(
       `SELECT * FROM notifications WHERE ${scope.where} ORDER BY created_at DESC LIMIT 50`,
       scope.params
     );
@@ -1220,7 +1233,7 @@ router.get("/notifications", check, async (req, res) => {
 router.put("/notifications/read-all", check, async (req, res) => {
   try {
     const scope = notificationScope(req.user);
-    await pool.query(`UPDATE notifications SET is_read = 1 WHERE ${scope.where}`, scope.params);
+    await pool.query(`UPDATE notifications SET is_read = TRUE WHERE ${scope.where}`, scope.params);
     res.json({ message: "success" });
   } catch (error) {
     console.error("Read all notifications error", error);
@@ -1230,9 +1243,9 @@ router.put("/notifications/read-all", check, async (req, res) => {
 
 router.put("/notifications/:id/read", check, async (req, res) => {
   try {
-    const scope = notificationScope(req.user);
+    const scope = notificationScope(req.user, 2);
     await pool.query(
-      `UPDATE notifications SET is_read = 1 WHERE id = ? AND ${scope.where}`,
+      `UPDATE notifications SET is_read = TRUE WHERE id = $1 AND ${scope.where}`,
       [req.params.id, ...scope.params]
     );
     res.json({ message: "success" });

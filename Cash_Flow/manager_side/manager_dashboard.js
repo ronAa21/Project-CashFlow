@@ -1308,13 +1308,18 @@
     newDate.name = `date_${uniqueId}`
     newDate.setAttribute("autocomplete", "off")
     if(data && data.date) {
-      let d = new Date(data.date);
+      const dateMatch = String(data.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (dateMatch) {
+        newDate.value = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+      } else {
+        let d = new Date(data.date);
 
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
 
-      newDate.value = `${year}-${month}-${day}`;
+        newDate.value = `${year}-${month}-${day}`;
+      }
       newDate.readOnly = true;
     } else {
       newDate.value = "";
