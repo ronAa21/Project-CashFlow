@@ -135,9 +135,20 @@
   // token
   const token = localStorage.getItem("token");
 
+  // Clear the stale session and go back to the login page once (prevents a redirect loop)
+  let sessionExpiredHandled = false;
+  function handleSessionExpired() {
+    if (sessionExpiredHandled) return;
+    sessionExpiredHandled = true;
+    localStorage.removeItem("token");
+    localStorage.removeItem("role");
+    window.location.replace("/?expired=1");
+  }
+
   if (!token) { 
       slidingDisplay('You are not logged in!', 'error')// replace this with a modal
-      window.location.href = "/"; // Change this to your actual login file path
+      localStorage.removeItem("role");
+      window.location.replace("/");
   }
 
   // Launch screen stays up briefly, then fades to the skeleton if orders are still loading
@@ -182,10 +193,16 @@
       }
     })
       .then(res => {
+        if (res.status === 401) {
+          handleSessionExpired();
+          return null;
+        }
         if (!res.ok) throw new Error(`Server returned ${res.status}`);
         return res.json();
       })
       .then(data => {
+        if (!data) return;
+
         // A newer refresh was started while this one was loading
         if (requestId !== ordersRequestId) return;
 
@@ -2124,6 +2141,10 @@
       const res = await fetch("/project/notifications", {
         headers: { Authorization: `Bearer ${token}` }
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
       notificationsCache = Array.isArray(data) ? data : [];
@@ -2410,6 +2431,10 @@
       const res = await fetch("/project/posts", {
         headers: { Authorization: `Bearer ${token}` }
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
       postsCache = Array.isArray(data) ? data : [];

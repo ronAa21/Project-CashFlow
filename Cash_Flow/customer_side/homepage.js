@@ -8,6 +8,16 @@
 
   // Retrieve token
   const token = localStorage.getItem("token");
+
+  // Clear the stale session and go back to the login page once (prevents a redirect loop)
+  let sessionExpiredHandled = false;
+  function handleSessionExpired() {
+    if (sessionExpiredHandled) return;
+    sessionExpiredHandled = true;
+    localStorage.removeItem("token");
+    localStorage.removeItem("role");
+    window.location.replace("/?expired=1");
+  }
   
   // toast notification
   const customerToast = document.getElementById("customer-toast");
@@ -198,13 +208,14 @@
     .then(res => {
       if(res.status === 401) {
         finishInitialLoad();
-        slidingDisplay("Session expired. Please login again.", 'error');
-        window.location.replace("/");
+        handleSessionExpired();
+        return null;
       }
       return res.json();
     })
       .then(myOrders => {
-        
+        if (!myOrders) return;
+
         customerLoading.style.display = "none";
         finishInitialLoad();
 
@@ -283,6 +294,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     setDrawer(false);
     closeNotifPanel();
+    closePostModal();
+    hideMessagePopup();
   }
 });
 
@@ -501,6 +514,7 @@ function exit(logModal) {
       logModal.style.display = "none"
     } else if (action === "logout") {
       localStorage.removeItem("token");
+      localStorage.removeItem("role");
       window.location.replace("/");
     }
   })
@@ -652,6 +666,10 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && chatPanel.style.display === "flex") {
     clearCustomerUnread();
   }
+  // Keep the feed and the Announcements counter fresh when coming back to the tab
+  if (document.visibilityState === "visible" && communityPanel.style.display === "flex") {
+    loadFeed();
+  }
 });
 
 updateSupportPresence();
@@ -662,6 +680,11 @@ async function initCustomer() {
     const response = await fetch("/project/current-user", {
       headers: { Authorization: `Bearer ${token}` }
     });
+
+    if (response.status === 401) {
+      handleSessionExpired();
+      return;
+    }
 
     const data = await response.json();
     myCustomerId = data.id;
@@ -692,6 +715,7 @@ socket.on("receive_message", (data) => {
     if (!chatVisible) {
       customerUnreadCount++;
       updateCustomerChatBadge();
+      showMessagePopup(data.message);
     }
 
     loadNotifications();
@@ -750,6 +774,93 @@ messenger.addEventListener("keydown", function(e) {
 });
 
 sendBtn.addEventListener("click", sendMessage);
+
+// ===== New message popup =====
+const messagePopup = document.getElementById("msg-popup");
+const messagePopupCount = document.getElementById("msg-popup-count");
+const messagePopupText = document.getElementById("msg-popup-text");
+const messagePopupHead = document.getElementById("msg-popup-head");
+const messagePopupClose = document.getElementById("msg-popup-close");
+const messagePopupForm = document.getElementById("msg-popup-form");
+const messagePopupInput = document.getElementById("msg-popup-input");
+const messagePopupSend = document.getElementById("msg-popup-send");
+
+const MSG_POPUP_DURATION = 9000;
+let msgPopupCount = 0;
+let msgPopupTimer = null;
+
+function hideMessagePopup() {
+  clearTimeout(msgPopupTimer);
+  msgPopupTimer = null;
+  msgPopupCount = 0;
+  messagePopup.hidden = true;
+  messagePopupInput.value = "";
+}
+
+function showMessagePopup(message) {
+  msgPopupCount += 1;
+  messagePopupCount.textContent = `${msgPopupCount} new message${msgPopupCount === 1 ? "" : "s"} · now`;
+  messagePopupText.textContent = message;
+  messagePopup.hidden = false;
+
+  clearTimeout(msgPopupTimer);
+  msgPopupTimer = setTimeout(hideMessagePopup, MSG_POPUP_DURATION);
+}
+
+function openChatFromPopup() {
+  hideMessagePopup();
+  showCustomerTab("chat");
+}
+
+messagePopupHead.addEventListener("click", openChatFromPopup);
+messagePopupText.addEventListener("click", openChatFromPopup);
+messagePopupClose.addEventListener("click", (e) => {
+  e.stopPropagation();
+  hideMessagePopup();
+});
+
+messagePopupForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+
+  const text = messagePopupInput.value.trim();
+  if (!text) {
+    messagePopupInput.focus();
+    return;
+  }
+
+  messagePopupSend.disabled = true;
+
+  try {
+    const res = await fetch("/project/customer/send", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ message: text })
+    });
+
+    if (res.status === 401) {
+      handleSessionExpired();
+      return;
+    }
+    if (!res.ok) throw new Error("Failed to send message");
+
+    socket.emit("send_message", {
+      customerId: myCustomerId,
+      message: text,
+      sender: "customer",
+      created_at: new Date().toISOString()
+    });
+
+    hideMessagePopup();
+  } catch (error) {
+    console.log(error);
+    slidingDisplay("Couldn't send your reply. Please try again.", "error");
+  } finally {
+    messagePopupSend.disabled = false;
+  }
+});
 
 function formatTime(now) {
 
@@ -953,6 +1064,10 @@ async function loadNotifications() {
     const res = await fetch("/project/notifications", {
       headers: { Authorization: `Bearer ${token}` }
     });
+    if (res.status === 401) {
+      handleSessionExpired();
+      return;
+    }
     if (!res.ok) return;
     const data = await res.json();
     notificationsCache = Array.isArray(data) ? data : [];
@@ -1013,140 +1128,313 @@ setInterval(loadNotifications, 30000);
 const POST_TYPE_LABELS = { announcement: "Announcement", new_design: "New design", promo: "Promo", tip: "Tip" };
 
 let feedPosts = [];
-let feedFilter = "all";
+let feedFilter = "for_you";
+let openPostId = null;
 
 const HEART_ICON = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.9c0 5.6-7.5 10.2-7.5 10.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+const MEGAPHONE_ICON = NOTIF_ICONS.megaphone;
+
+function postTimestamp(post) {
+  return timeAgo(post.published_at || post.created_at);
+}
+
+async function togglePostLike(post) {
+  try {
+    const res = await fetch(`/project/posts/${post.id}/like`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (res.status === 401) {
+      handleSessionExpired();
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json();
+    post.liked = data.liked;
+    post.likes = data.likes;
+    renderFeed();
+    if (openPostId === post.id) renderPostModal(post);
+  } catch (error) {
+    console.log(error);
+  }
+}
+
+function createLikeButton(post) {
+  const likeBtn = document.createElement("button");
+  likeBtn.type = "button";
+  likeBtn.className = "post-action" + (post.liked ? " liked" : "");
+  likeBtn.setAttribute("aria-pressed", String(Boolean(post.liked)));
+  likeBtn.innerHTML = HEART_ICON;
+  const likeCount = document.createElement("span");
+  likeCount.textContent = String(Number(post.likes || 0));
+  likeBtn.appendChild(likeCount);
+  likeBtn.addEventListener("click", () => togglePostLike(post));
+  return likeBtn;
+}
+
+// Pinned posts get the dark featured card
+function renderFeaturedPost(post) {
+  const card = document.createElement("article");
+  card.className = "post-card post-card-featured";
+
+  const avatar = document.createElement("div");
+  avatar.className = "post-featured-avatar";
+  avatar.innerHTML = MEGAPHONE_ICON;
+
+  const content = document.createElement("div");
+  content.className = "post-featured-content";
+
+  const eyebrow = document.createElement("div");
+  eyebrow.className = "post-featured-eyebrow";
+
+  const type = document.createElement("span");
+  type.className = "post-featured-type";
+  type.textContent = POST_TYPE_LABELS[post.post_type] || post.post_type;
+  eyebrow.appendChild(type);
+
+  if (Number(post.pinned)) {
+    const pinned = document.createElement("span");
+    pinned.className = "post-featured-pinned";
+    pinned.textContent = "Pinned";
+    eyebrow.appendChild(pinned);
+  }
+
+  const title = document.createElement("h3");
+  title.className = "post-featured-title";
+  title.textContent = post.title;
+
+  const text = document.createElement("p");
+  text.className = "post-featured-text";
+  text.textContent = post.message;
+
+  const footer = document.createElement("div");
+  footer.className = "post-featured-footer";
+
+  const meta = document.createElement("span");
+  meta.className = "post-featured-meta";
+  meta.textContent = `Thread Shop · ${postTimestamp(post)}`;
+
+  const readMore = document.createElement("button");
+  readMore.type = "button";
+  readMore.className = "read-more-btn";
+  readMore.textContent = "Read more";
+  readMore.addEventListener("click", () => openPostModal(post));
+
+  footer.append(meta, readMore);
+  content.append(eyebrow, title, text, footer);
+  card.append(avatar, content);
+
+  return card;
+}
+
+function renderPostCard(post) {
+  const card = document.createElement("article");
+  card.className = "post-card";
+
+  const body = document.createElement("div");
+  body.className = "post-card-body";
+
+  const head = document.createElement("div");
+  head.className = "post-card-head";
+
+  const shopInfo = document.createElement("div");
+  shopInfo.className = "post-shop-info";
+
+  const avatar = document.createElement("div");
+  avatar.className = "post-avatar";
+  avatar.innerHTML = "<span></span><span></span><span></span>";
+
+  const shopText = document.createElement("div");
+  const shopName = document.createElement("div");
+  shopName.className = "post-shop";
+  shopName.textContent = "Thread Shop";
+  const meta = document.createElement("div");
+  meta.className = "post-meta";
+  meta.textContent = postTimestamp(post);
+  shopText.append(shopName, meta);
+  shopInfo.append(avatar, shopText);
+
+  const typeBadge = document.createElement("span");
+  typeBadge.className = `post-badge ${post.post_type}`;
+  typeBadge.textContent = POST_TYPE_LABELS[post.post_type] || post.post_type;
+
+  head.append(shopInfo, typeBadge);
+
+  const title = document.createElement("h3");
+  title.className = "post-card-title";
+  title.textContent = post.title;
+
+  const text = document.createElement("p");
+  text.className = "post-card-text";
+  text.textContent = post.message;
+
+  body.append(head, title, text);
+  card.appendChild(body);
+
+  if (post.photo_path) {
+    const img = document.createElement("img");
+    img.className = "post-card-img";
+    img.src = post.photo_path;
+    img.alt = post.title;
+    card.appendChild(img);
+  }
+
+  const footer = document.createElement("div");
+  footer.className = "post-card-footer";
+  footer.appendChild(createLikeButton(post));
+  card.appendChild(footer);
+
+  return card;
+}
+
+const REFRESH_ICON = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M19.5 4.5V9H15" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function renderFeedEnd() {
+  const end = document.createElement("div");
+  end.className = "feed-end";
+
+  const icon = document.createElement("div");
+  icon.className = "feed-end-icon";
+  icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M5.5 12.5l4.3 4.3L18.5 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  const title = document.createElement("h3");
+  title.className = "feed-end-title";
+  title.textContent = "Oops, looks like you caught up";
+
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "feed-end-refresh";
+  refreshBtn.innerHTML = `${REFRESH_ICON}<span>Refresh</span>`;
+  refreshBtn.addEventListener("click", async () => {
+    if (refreshBtn.disabled) return;
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add("is-loading");
+
+    const previousCount = feedPosts.length;
+    const refreshed = await loadFeed();
+
+    if (!refreshed) {
+      if (refreshBtn.isConnected) {
+        refreshBtn.disabled = false;
+        refreshBtn.classList.remove("is-loading");
+      }
+      slidingDisplay("Couldn't refresh the feed. Please try again.", "error");
+      return;
+    }
+
+    if (feedPosts.length > previousCount) {
+      // New posts land at the top of the feed — take the user there
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      slidingDisplay("Feed updated with new posts.", "success");
+    } else {
+      slidingDisplay("You're all caught up.", "success");
+    }
+  });
+
+  end.append(icon, title, refreshBtn);
+  return end;
+}
 
 function renderFeed() {
-  const leftCol = document.getElementById("feed-col-left");
-  const rightCol = document.getElementById("feed-col-right");
-  leftCol.innerHTML = "";
-  rightCol.innerHTML = "";
+  const list = document.getElementById("feed-list");
+  const countBadge = document.getElementById("announcement-count");
+  const announcementCount = feedPosts.filter(p => p.post_type === "announcement").length;
 
-  const posts = feedFilter === "all"
-    ? feedPosts
-    : feedPosts.filter(p => p.post_type === feedFilter);
+  countBadge.textContent = String(announcementCount);
+  countBadge.hidden = announcementCount === 0;
+
+  list.innerHTML = "";
+
+  const posts = feedFilter === "announcement"
+    ? feedPosts.filter(p => p.post_type === "announcement")
+    : feedPosts;
 
   if (posts.length === 0) {
     const empty = document.createElement("p");
     empty.className = "feed-empty";
     empty.textContent = "No posts here yet. Check back soon!";
-    leftCol.appendChild(empty);
+    list.appendChild(empty);
     return;
   }
 
-  posts.forEach((post, index) => {
-    const card = document.createElement("article");
-    card.className = "post-card";
-
-    const head = document.createElement("div");
-    head.className = "post-card-head";
-
-    const shopInfo = document.createElement("div");
-    shopInfo.className = "post-shop-info";
-
-    const avatar = document.createElement("div");
-    avatar.className = "post-avatar";
-    avatar.innerHTML = "<span></span><span></span><span></span>";
-
-    const shopText = document.createElement("div");
-    const shopName = document.createElement("div");
-    shopName.className = "post-shop";
-    shopName.textContent = "Thread Shop";
-    const meta = document.createElement("div");
-    meta.className = "post-meta";
-    meta.textContent = `Manager · ${timeAgo(post.published_at || post.created_at)}`;
-    shopText.append(shopName, meta);
-    shopInfo.append(avatar, shopText);
-
-    const badges = document.createElement("div");
-    badges.className = "post-badges";
-
-    if (Number(post.pinned)) {
-      const pinned = document.createElement("span");
-      pinned.className = "pinned-badge";
-      pinned.textContent = "Pinned";
-      badges.appendChild(pinned);
-    }
-
-    const typeBadge = document.createElement("span");
-    typeBadge.className = `post-badge ${post.post_type}`;
-    typeBadge.textContent = POST_TYPE_LABELS[post.post_type] || post.post_type;
-    badges.appendChild(typeBadge);
-
-    head.append(shopInfo, badges);
-
-    const title = document.createElement("h3");
-    title.className = "post-card-title";
-    title.textContent = post.title;
-
-    const text = document.createElement("p");
-    text.className = "post-card-text";
-    text.textContent = post.message;
-
-    card.append(head, title, text);
-
-    if (post.photo_path) {
-      const img = document.createElement("img");
-      img.className = "post-card-img";
-      img.src = post.photo_path;
-      img.alt = post.title;
-      card.appendChild(img);
-    }
-
-    const footer = document.createElement("div");
-    footer.className = "post-card-footer";
-
-    const likeBtn = document.createElement("button");
-    likeBtn.type = "button";
-    likeBtn.className = "post-action" + (post.liked ? " liked" : "");
-    likeBtn.innerHTML = HEART_ICON;
-    const likeCount = document.createElement("span");
-    likeCount.textContent = String(Number(post.likes || 0));
-    likeBtn.appendChild(likeCount);
-
-    likeBtn.addEventListener("click", async () => {
-      try {
-        const res = await fetch(`/project/posts/${post.id}/like`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        post.liked = data.liked;
-        post.likes = data.likes;
-        renderFeed();
-      } catch (error) {
-        console.log(error);
-      }
-    });
-
-    footer.append(likeBtn);
-    card.appendChild(footer);
-
-    if (index % 2 === 0) leftCol.appendChild(card);
-    else rightCol.appendChild(card);
+  posts.forEach(post => {
+    list.appendChild(Number(post.pinned) ? renderFeaturedPost(post) : renderPostCard(post));
   });
+
+  list.appendChild(renderFeedEnd());
 }
+
+function renderPostModal(post) {
+  const badge = document.getElementById("post-modal-badge");
+  badge.className = `post-badge ${post.post_type}`;
+  badge.textContent = POST_TYPE_LABELS[post.post_type] || post.post_type;
+
+  document.getElementById("post-modal-pinned").hidden = !Number(post.pinned);
+  document.getElementById("post-modal-title").textContent = post.title;
+  document.getElementById("post-modal-text").textContent = post.message;
+  document.getElementById("post-modal-meta").textContent = `Thread Shop · ${postTimestamp(post)}`;
+
+  const img = document.getElementById("post-modal-img");
+  if (post.photo_path) {
+    img.src = post.photo_path;
+    img.alt = post.title;
+    img.hidden = false;
+  } else {
+    img.removeAttribute("src");
+    img.hidden = true;
+  }
+
+  const likeWrap = document.getElementById("post-modal-like-wrap");
+  likeWrap.innerHTML = "";
+  likeWrap.appendChild(createLikeButton(post));
+}
+
+function openPostModal(post) {
+  openPostId = post.id;
+  renderPostModal(post);
+  document.getElementById("post-modal").style.display = "flex";
+}
+
+function closePostModal() {
+  openPostId = null;
+  document.getElementById("post-modal").style.display = "none";
+}
+
+document.getElementById("post-modal-close").addEventListener("click", closePostModal);
+
+document.getElementById("post-modal").addEventListener("click", function(e) {
+  if (e.target === this) closePostModal();
+});
 
 async function loadFeed() {
   try {
     const res = await fetch("/project/posts", {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store"
     });
-    if (!res.ok) return;
+    if (res.status === 401) {
+      handleSessionExpired();
+      return false;
+    }
+    if (!res.ok) return false;
     const data = await res.json();
     feedPosts = Array.isArray(data) ? data : [];
     renderFeed();
+    return true;
   } catch (error) {
     console.log("Feed error", error);
+    return false;
   }
 }
 
-document.getElementById("feed-filters").addEventListener("click", (e) => {
-  const chip = e.target.closest(".filter-chip");
-  if (!chip) return;
-  feedFilter = chip.dataset.filter;
-  document.querySelectorAll(".filter-chip").forEach(c => c.classList.toggle("active", c === chip));
+document.getElementById("feed-subtabs").addEventListener("click", (e) => {
+  const tab = e.target.closest(".feed-subtab");
+  if (!tab) return;
+  feedFilter = tab.dataset.filter;
+  document.querySelectorAll(".feed-subtab").forEach(t => {
+    const active = t === tab;
+    t.classList.toggle("active", active);
+    t.setAttribute("aria-selected", String(active));
+  });
   renderFeed();
 });

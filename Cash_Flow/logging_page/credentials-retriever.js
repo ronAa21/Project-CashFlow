@@ -117,15 +117,34 @@ function showToast(message, status) {
 
 signupToast.querySelector(".toast-close").addEventListener("click", hideToast);
 
-const existingToken = localStorage.getItem("token");
-const existingRole = localStorage.getItem("role");
+function getValidSession() {
+  const token = localStorage.getItem("token");
+  const role = localStorage.getItem("role");
+  if (!token || !role) return null;
 
-if(existingToken && existingRole) {
+  try {
+    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64 + "=".repeat((4 - base64.length % 4) % 4)));
+    if (!payload || typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) {
+      throw new Error("expired");
+    }
+    return { token, role };
+  } catch (error) {
+    // Stale or malformed token — clear it so we don't bounce back to the dashboard
+    localStorage.removeItem("token");
+    localStorage.removeItem("role");
+    return null;
+  }
+}
+
+const existingSession = getValidSession();
+
+if(existingSession) {
   const launchScreen = document.getElementById("launch-screen");
   if (launchScreen) launchScreen.classList.remove("is-hidden");
 
     // Redirect based on role
-    if (existingRole === "manager") {
+    if (existingSession.role === "manager") {
         window.location.replace("/manager");
     } else {
         window.location.replace("/customer");

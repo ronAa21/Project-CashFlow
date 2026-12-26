@@ -145,16 +145,12 @@
       </div>
 
       <div id="community-tab" class="tab-pane">
-        <div class="feed-filters" id="feed-filters">
-          <button type="button" class="filter-chip active" data-filter="all">All</button>
-          <button type="button" class="filter-chip" data-filter="announcement">Announcements</button>
-          <button type="button" class="filter-chip" data-filter="new_design">New designs</button>
-          <button type="button" class="filter-chip" data-filter="promo">Promos</button>
-          <button type="button" class="filter-chip" data-filter="tip">Tips</button>
-        </div>
-        <div class="feed-columns">
-          <div class="feed-col" id="feed-col-left"></div>
-          <div class="feed-col" id="feed-col-right"></div>
+        <div class="feed-shell">
+          <div class="feed-subtabs" id="feed-subtabs" role="tablist">
+            <button type="button" class="feed-subtab active" data-filter="for_you" role="tab" aria-selected="true">For you</button>
+            <button type="button" class="feed-subtab" data-filter="announcement" role="tab" aria-selected="false">Announcements <span class="feed-subtab-count" id="announcement-count" hidden>0</span></button>
+          </div>
+          <div class="feed-list" id="feed-list"></div>
         </div>
       </div>
     </div>
@@ -193,6 +189,27 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="post-modal">
+    <div class="post-modal-card" role="dialog" aria-modal="true" aria-labelledby="post-modal-title">
+      <button type="button" class="post-modal-close" id="post-modal-close" aria-label="Close post">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <div class="post-modal-head">
+        <span class="post-badge" id="post-modal-badge"></span>
+        <span class="pinned-badge" id="post-modal-pinned" hidden>Pinned</span>
+      </div>
+      <h2 class="post-modal-title" id="post-modal-title"></h2>
+      <p class="post-modal-text" id="post-modal-text"></p>
+      <img class="post-modal-img" id="post-modal-img" alt="" hidden>
+      <div class="post-modal-footer">
+        <span class="post-modal-meta" id="post-modal-meta"></span>
+        <div id="post-modal-like-wrap"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="logout-overlay">
     <div class="logout-modal">
       <div class="text-container">
@@ -226,6 +243,30 @@
         <button class="out-btn" id="confirm-pass">Confirm</button>
       </div>
     </div>
+  </div>
+
+  <!-- New message popup -->
+  <div class="msg-popup" id="msg-popup" role="dialog" aria-label="New message from Thread Support" hidden>
+    <div class="msg-popup-head" id="msg-popup-head">
+      <div class="msg-popup-avatar" aria-hidden="true">
+        <span></span><span></span><span></span>
+        <i class="msg-popup-online"></i>
+      </div>
+      <div class="msg-popup-info">
+        <p class="msg-popup-name">Thread Support</p>
+        <p class="msg-popup-count" id="msg-popup-count">1 new message · now</p>
+      </div>
+      <button type="button" class="msg-popup-close" id="msg-popup-close" aria-label="Dismiss message">
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M1.5 1.5l10 10M11.5 1.5l-10 10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <p class="msg-popup-text" id="msg-popup-text"></p>
+    <form class="msg-popup-reply" id="msg-popup-form">
+      <input type="text" class="msg-popup-input" id="msg-popup-input" placeholder="Reply..." autocomplete="off" aria-label="Reply to Thread Support">
+      <button type="submit" class="msg-popup-send" id="msg-popup-send">Send</button>
+    </form>
   </div>
 
   <!-- Toast notification -->

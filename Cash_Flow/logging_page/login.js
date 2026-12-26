@@ -117,12 +117,31 @@ function showLaunch() {
 }
 
 // auto logs if token exist
-const existingToken = localStorage.getItem("token");
-const existingRole = localStorage.getItem("role");
+function getValidSession() {
+  const token = localStorage.getItem("token");
+  const role = localStorage.getItem("role");
+  if (!token || !role) return null;
 
-if (existingToken && existingRole) {
+  try {
+    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64 + "=".repeat((4 - base64.length % 4) % 4)));
+    if (!payload || typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) {
+      throw new Error("expired");
+    }
+    return { token, role };
+  } catch (error) {
+    // Stale or malformed token — clear it so we don't bounce back to the dashboard
+    localStorage.removeItem("token");
+    localStorage.removeItem("role");
+    return null;
+  }
+}
+
+const existingSession = getValidSession();
+
+if (existingSession) {
   showLaunch();
-  if (existingRole === "manager") {
+  if (existingSession.role === "manager") {
     window.location.replace("/manager");
   } else {
     window.location.replace("/customer");
@@ -290,4 +309,10 @@ const loginParams = new URLSearchParams(window.location.search);
 if (loginParams.get("reset") === "success") {
   history.replaceState(null, "", window.location.pathname);
   welcomeModal("You can now log in with your new password.", "Password updated");
+}
+
+// Sent back here after the session expired on a dashboard
+if (loginParams.get("expired") === "1") {
+  history.replaceState(null, "", window.location.pathname);
+  showLoginError("Your session has expired. Please log in again.");
 }
